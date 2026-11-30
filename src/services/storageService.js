@@ -7,7 +7,7 @@
  * segunda fase sin reescribir ningún componente de React.
  */
 
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, deleteField } from 'firebase/firestore';
 import { firestoreDb, isFirebaseConfigured } from './firebase';
 import { SEED_DATA } from '../data/seedData';
 import {
@@ -18,17 +18,19 @@ import {
 const STORAGE_KEY = 'portal_pastoral_esfer_db_v1';
 const FIRESTORE_DOC_PATH = ['portal_pastoral', 'state_v1'];
 
+// Caché en memoria como fuente de verdad de la sesión actual:
+// evita sobrescribir cambios recientes si localStorage excede cuota o está desfasado.
+let memoryDb = null;
+
 function resolveEvaluationTemplates(parsed = {}) {
   const existing = Array.isArray(parsed.evaluationTemplates) ? parsed.evaluationTemplates : [];
   if (existing.length === 0) {
     return structuredClone(DEFAULT_EVALUATION_TEMPLATES);
   }
-  // Si el estado guardado viene de la versión anterior (4-5 preguntas), actualiza las 9 plantillas base a 10 preguntas
-  // conservando cualquier plantilla personalizada creada por el usuario.
+  // Al subir a versión 7 (catálogo limpio v2), reemplaza las plantillas viejas dejando únicamente la base oficial
+  // sin tocar las respuestas ya almacenadas en la colección "evaluations".
   if ((parsed.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION) {
-    const defaultIds = new Set(DEFAULT_EVALUATION_TEMPLATES.map((t) => t.id));
-    const customOnly = existing.filter((t) => !defaultIds.has(t.id));
-    return [...structuredClone(DEFAULT_EVALUATION_TEMPLATES), ...customOnly];
+    return structuredClone(DEFAULT_EVALUATION_TEMPLATES);
   }
   return existing;
 }
@@ -54,21 +56,40 @@ function normalizeDb(parsed = {}) {
     customEvaluations: Array.isArray(parsed.customEvaluations)
       ? parsed.customEvaluations
       : [],
+    eventRegistrationConfigs:
+      parsed.eventRegistrationConfigs && typeof parsed.eventRegistrationConfigs === 'object'
+        ? parsed.eventRegistrationConfigs
+        : {},
+    customRegistrations: Array.isArray(parsed.customRegistrations)
+      ? parsed.customRegistrations
+      : [],
   };
 }
 
 function readDb() {
+  if (memoryDb) {
+    return structuredClone(memoryDb);
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const initial = normalizeDb(structuredClone(SEED_DATA));
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-      return initial;
+      memoryDb = initial;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+      } catch {
+        // ignore quota error
+      }
+      return structuredClone(initial);
     }
-    return normalizeDb(JSON.parse(raw));
+    const normalized = normalizeDb(JSON.parse(raw));
+    memoryDb = normalized;
+    return structuredClone(normalized);
   } catch (error) {
     console.warn('No se pudo leer localStorage, usando datos en memoria:', error);
-    return normalizeDb(structuredClone(SEED_DATA));
+    const fallback = normalizeDb(structuredClone(SEED_DATA));
+    memoryDb = fallback;
+    return structuredClone(fallback);
   }
 }
 
@@ -76,6 +97,7 @@ function writeDb(db) {
   const normalized = normalizeDb(db);
   // Limpia cualquier campo `undefined` porque Firestore los rechaza en setDoc
   const safePayload = JSON.parse(JSON.stringify(normalized));
+  memoryDb = safePayload;
 
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(safePayload));
@@ -114,11 +136,29 @@ export const storageService = {
       ref,
       (snap) => {
         if (snap.exists()) {
-          const remote = normalizeDb(snap.data());
+          const rawRemote = snap.data();
+          const needsTemplateMigration =
+            (rawRemote?.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION;
+          const remote = normalizeDb(rawRemote);
+          memoryDb = remote;
           try {
             window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
           } catch {
             // ignore
+          }
+          // Si Firestore aún tenía plantillas de una versión anterior (< 7), actualiza solo las plantillas en state_v1
+          if (needsTemplateMigration) {
+            setDoc(
+              ref,
+              {
+                evaluationTemplatesVersion: EVALUATION_TEMPLATES_VERSION,
+                evaluationTemplates: JSON.parse(JSON.stringify(remote.evaluationTemplates)),
+                _syncedAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch((err) => {
+              console.warn('No se pudo migrar evaluationTemplates en Firestore:', err);
+            });
           }
           onData(remote);
         }
@@ -199,6 +239,23 @@ export const storageService = {
         createdAt: new Date().toISOString(),
       };
       db.cartasDescriptivas = [newCarta, ...db.cartasDescriptivas];
+      // Si se creó desde un evento rápido que ya tenía inscripción o evaluación configurada,
+      // heredamos esa configuración al nuevo ID de Carta para no perder el vínculo.
+      if (newCarta.linkedQuickEventId) {
+        const linkedId = newCarta.linkedQuickEventId;
+        if (db.eventRegistrationConfigs?.[linkedId] && !db.eventRegistrationConfigs[newCarta.id]) {
+          db.eventRegistrationConfigs = {
+            ...db.eventRegistrationConfigs,
+            [newCarta.id]: { ...db.eventRegistrationConfigs[linkedId] },
+          };
+        }
+        if (db.eventEvaluationConfigs?.[linkedId] && !db.eventEvaluationConfigs[newCarta.id]) {
+          db.eventEvaluationConfigs = {
+            ...db.eventEvaluationConfigs,
+            [newCarta.id]: { ...db.eventEvaluationConfigs[linkedId] },
+          };
+        }
+      }
     }
     return writeDb(db);
   },
@@ -435,6 +492,68 @@ export const storageService = {
     const db = readDb();
     db.customEvaluations = (db.customEvaluations || []).filter((e) => e.id !== evalId);
     return writeDb(db);
+  },
+
+  // --- INSCRIPCIONES A EVENTOS ---
+  saveEventRegistrationConfig(eventId, config) {
+    const db = readDb();
+    db.eventRegistrationConfigs = {
+      ...(db.eventRegistrationConfigs || {}),
+      [eventId]: {
+        ...config,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    return writeDb(db);
+  },
+
+  saveCustomRegistration(item) {
+    const db = readDb();
+    const list = Array.isArray(db.customRegistrations) ? db.customRegistrations : [];
+    if (item.id && list.some((e) => e.id === item.id)) {
+      db.customRegistrations = list.map((e) =>
+        e.id === item.id ? { ...e, ...item, updatedAt: new Date().toISOString() } : e
+      );
+    } else {
+      const created = {
+        ...item,
+        id: item.id || generateId('reg-inst'),
+        source: 'custom-reg',
+        category: item.category || 'Inscripción / Evento',
+        createdAt: new Date().toISOString(),
+      };
+      db.customRegistrations = [created, ...list];
+    }
+    return writeDb(db);
+  },
+
+  deleteCustomRegistration(regEventId) {
+    const db = readDb();
+    db.customRegistrations = (db.customRegistrations || []).filter((e) => e.id !== regEventId);
+    if (db.eventRegistrationConfigs && db.eventRegistrationConfigs[regEventId]) {
+      const nextConfigs = { ...db.eventRegistrationConfigs };
+      delete nextConfigs[regEventId];
+      db.eventRegistrationConfigs = nextConfigs;
+    }
+    return writeDb(db);
+  },
+
+  deleteEventRegistrationConfig(eventId) {
+    const db = readDb();
+    if (db.eventRegistrationConfigs && db.eventRegistrationConfigs[eventId]) {
+      const nextConfigs = { ...db.eventRegistrationConfigs };
+      delete nextConfigs[eventId];
+      db.eventRegistrationConfigs = nextConfigs;
+    }
+    db.customRegistrations = (db.customRegistrations || []).filter((e) => e.id !== eventId);
+    const saved = writeDb(db);
+    if (isFirebaseConfigured && firestoreDb && eventId) {
+      const ref = doc(firestoreDb, ...FIRESTORE_DOC_PATH);
+      updateDoc(ref, {
+        [`eventRegistrationConfigs.${eventId}`]: deleteField(),
+      }).catch(() => {});
+    }
+    return saved;
   },
 };
 

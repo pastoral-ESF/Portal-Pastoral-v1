@@ -5,6 +5,7 @@ import {
   FileText,
   BookMarked,
   CalendarDays,
+  UserPlus,
   BarChart3,
   FolderHeart,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
   LogOut,
   ChevronDown,
   Settings2,
+  History,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -55,6 +57,12 @@ export const BACKSTAGE_TABS = [
     roles: PASTORAL_TEAM,
   },
   {
+    id: 'inscripciones',
+    label: 'Inscripciones',
+    icon: UserPlus,
+    roles: PASTORAL_TEAM,
+  },
+  {
     id: 'evaluacion',
     label: 'Evaluación',
     icon: BarChart3,
@@ -77,6 +85,12 @@ export const BACKSTAGE_TABS = [
     label: 'Editor Portal',
     icon: SlidersHorizontal,
     roles: FULL_ADMINS,
+  },
+  {
+    id: 'bitacora',
+    label: 'Bitácora',
+    icon: History,
+    roles: [...PASTORAL_TEAM, ROLES.ANIMADOR],
   },
   {
     id: 'perfil',
@@ -111,7 +125,7 @@ export function BackstageShell({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const GROUPED_IDS = new Set(['pepsal', 'admin', 'editor', 'perfil']);
+  const GROUPED_IDS = new Set(['pepsal', 'admin', 'editor', 'bitacora', 'perfil']);
   const visibleTabs = BACKSTAGE_TABS.filter((t) => t.roles.includes(role));
   const primaryTabs =
     role === ROLES.ANIMADOR

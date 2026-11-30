@@ -21,39 +21,69 @@ import {
 } from '../../services/evaluationService';
 
 const DEFAULT_EVENT_AUDIENCES = [
-  'Alumno / Participante',
+  'Alumno',
   'Padre / Madre de Familia',
-  'Docente / Colaborador',
-  'Equipo Organizador',
+  'Maestro / Docente',
+  'Agente de Pastoral',
 ];
+
+function getTemplateQuestionCount(tpl) {
+  if (!tpl) return 0;
+  if (Array.isArray(tpl.sections) && tpl.sections.length > 0) {
+    return tpl.sections.reduce((sum, s) => sum + (s.questions?.length || 0), 0);
+  }
+  return tpl.questions?.length || 0;
+}
 
 function getSuggestedTemplateId(audience, templates = [], eventTitle = '') {
   const findById = (id) => templates.find((t) => t.id === id)?.id;
   const lower = String(audience || '').toLowerCase();
   const titleLower = String(eventTitle || '').toLowerCase();
-  if (
-    titleLower.includes('pepsal') ||
-    lower.includes('cep') ||
-    lower.includes('agente')
-  ) {
-    return findById('tpl-pepsal') || templates[0]?.id || '';
-  }
-  if (lower.includes('padre') || lower.includes('madre') || lower.includes('familia')) {
-    return findById('tpl-familias') || templates[0]?.id || '';
-  }
-  if (lower.includes('docente') || lower.includes('colaborador') || lower.includes('maestro')) {
-    return findById('tpl-docentes') || templates[0]?.id || '';
+
+  if (titleLower.includes('pepsal') || titleLower.includes('cep')) {
+    return findById('tpl-pepsal-2627') || templates[0]?.id || '';
   }
   if (lower.includes('organizador') || lower.includes('logística') || lower.includes('logistica')) {
     return findById('tpl-logistica') || templates[0]?.id || '';
   }
-  if (lower.includes('animador') || lower.includes('mjs')) {
-    return findById('tpl-mjs') || templates[0]?.id || '';
-  }
-  if (lower.includes('padrino') || lower.includes('sacramento')) {
+  if (
+    titleLower.includes('sacramento') ||
+    titleLower.includes('comunión') ||
+    titleLower.includes('comunion') ||
+    titleLower.includes('confirmación') ||
+    titleLower.includes('confirmacion')
+  ) {
     return findById('tpl-sacramentos') || templates[0]?.id || '';
   }
-  return findById('tpl-fe') || templates[0]?.id || '';
+  if (titleLower.includes('misa') || titleLower.includes('eucarist')) {
+    return findById('tpl-misas') || templates[0]?.id || '';
+  }
+  if (
+    titleLower.includes('mjs') ||
+    titleLower.includes('pandilla') ||
+    titleLower.includes('grumis') ||
+    titleLower.includes('acólito') ||
+    titleLower.includes('acolito') ||
+    titleLower.includes('forofos') ||
+    titleLower.includes('realsa') ||
+    titleLower.includes('ecos') ||
+    titleLower.includes('cjdb')
+  ) {
+    return findById('tpl-mjs') || templates[0]?.id || '';
+  }
+  if (titleLower.includes('retiro') || titleLower.includes('jornada') || titleLower.includes('experiencia de fe')) {
+    if (lower.includes('padre') || lower.includes('madre') || lower.includes('familia')) {
+      return findById('tpl-familias') || templates[0]?.id || '';
+    }
+    return findById('tpl-retiros') || templates[0]?.id || '';
+  }
+  if (lower.includes('padre') || lower.includes('madre') || lower.includes('familia')) {
+    return findById('tpl-familias') || templates[0]?.id || '';
+  }
+  if (lower.includes('maestro') || lower.includes('docente') || lower.includes('directivo')) {
+    return findById('tpl-docentes') || templates[0]?.id || '';
+  }
+  return findById('tpl-retiros') || findById('tpl-pepsal-2627') || templates[0]?.id || '';
 }
 
 function isInterPlantelEvent(event) {
@@ -91,7 +121,7 @@ export function EventEvaluationModal({
       Array.isArray(config?.audiences) && config.audiences.length > 0
         ? config.audiences
         : isPepsalOrCustom
-        ? ['Núcleo de la CEP', 'Agente de Pastoral', 'Docente / Colaborador']
+        ? [...EVALUATION_AUDIENCE_OPTIONS]
         : DEFAULT_EVENT_AUDIENCES;
     setSelectedAudiences(initialAudiences);
 
@@ -116,6 +146,11 @@ export function EventEvaluationModal({
     () => (event ? buildEvaluationLink(event.id) : ''),
     [event]
   );
+
+  const avgScaleMax = useMemo(() => {
+    const scales = responses.map((r) => Number(r.scaleMax || 5)).filter((n) => n > 0);
+    return scales.length > 0 && scales.every((s) => s === 4) ? 4 : 5;
+  }, [responses]);
 
   const avgRating = useMemo(() => {
     const valid = responses.map((r) => Number(r.averageRating)).filter((n) => n > 0);
@@ -162,7 +197,7 @@ export function EventEvaluationModal({
   const handleSave = () => {
     const finalAudiences = selectedAudiences.length
       ? selectedAudiences
-      : ['Alumno / Participante'];
+      : ['Alumno'];
     const finalMap = {};
     finalAudiences.forEach((aud) => {
       finalMap[aud] =
@@ -339,7 +374,7 @@ export function EventEvaluationModal({
                 >
                   {templates.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
-                      {tpl.name} ({tpl.questions?.length || 0} preg.)
+                      {tpl.name} ({getTemplateQuestionCount(tpl)} preg.)
                     </option>
                   ))}
                 </select>
@@ -535,7 +570,9 @@ export function EventEvaluationModal({
           </div>
           <div className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 px-3 py-1.5 text-sm font-black">
             <Star className="h-4 w-4 fill-pastoral-gold text-pastoral-gold" />
-            <span>{avgRating}/5</span>
+            <span>
+              {avgRating}/{avgScaleMax}
+            </span>
           </div>
         </div>
       </div>

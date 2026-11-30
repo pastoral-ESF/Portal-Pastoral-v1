@@ -7,10 +7,12 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  UserPlus,
 } from 'lucide-react';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { CalendarExportMenu } from '../common/CalendarExportMenu';
 import { Modal } from '../common/Modal';
+import { buildRegistrationLink } from '../../services/registrationService';
 
 const MONTH_NAMES = [
   'Enero',
@@ -50,7 +52,7 @@ function formatHumanDate(dateStr) {
   return `${d} de ${MONTH_NAMES[m - 1]} de ${y}`;
 }
 
-export function PublicCalendarView({ events, onToast }) {
+export function PublicCalendarView({ events, eventRegistrationConfigs = {}, onToast }) {
   const [selectedPlantel, setSelectedPlantel] = useState('Todos');
   const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'calendar'
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -295,11 +297,31 @@ export function PublicCalendarView({ events, onToast }) {
                           </div>
                         </div>
 
-                        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-slate-400">
                             {formatHumanDate(ev.date)}
                           </span>
-                          <CalendarExportMenu event={ev} compact onToast={onToast} />
+                          <div className="flex items-center gap-2">
+                            {eventRegistrationConfigs[ev.id]?.enabled && (
+                              <a
+                                href={
+                                  eventRegistrationConfigs[ev.id]?.externalUrl?.trim() ||
+                                  buildRegistrationLink(ev.id)
+                                }
+                                target={
+                                  eventRegistrationConfigs[ev.id]?.externalUrl?.trim()
+                                    ? '_blank'
+                                    : '_self'
+                                }
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold shadow-sm transition-colors"
+                              >
+                                <UserPlus className="h-3.5 w-3.5" />
+                                <span>Inscribirme</span>
+                              </a>
+                            )}
+                            <CalendarExportMenu event={ev} compact onToast={onToast} />
+                          </div>
                         </div>
                       </article>
                     );
@@ -501,7 +523,25 @@ export function PublicCalendarView({ events, onToast }) {
               <p className="text-sm text-slate-600 leading-relaxed">{selectedEvent.description}</p>
             )}
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+              {eventRegistrationConfigs[selectedEvent.id]?.enabled && (
+                <a
+                  href={
+                    eventRegistrationConfigs[selectedEvent.id]?.externalUrl?.trim() ||
+                    buildRegistrationLink(selectedEvent.id)
+                  }
+                  target={
+                    eventRegistrationConfigs[selectedEvent.id]?.externalUrl?.trim()
+                      ? '_blank'
+                      : '_self'
+                  }
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-extrabold shadow-sm transition-colors"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Inscribirme a este evento</span>
+                </a>
+              )}
               <CalendarExportMenu event={selectedEvent} onToast={onToast} />
             </div>
           </div>

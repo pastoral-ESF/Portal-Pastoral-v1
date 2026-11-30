@@ -14,6 +14,7 @@ import {
   ChevronRight,
   CheckSquare,
   ClipboardCheck,
+  UserPlus,
   Search,
   UploadCloud,
 } from 'lucide-react';
@@ -106,6 +107,8 @@ export function CalendarManagerView({
   onOpenLinkedCarta,
   onOpenEvaluation,
   eventEvaluationConfigs = {},
+  onOpenRegistration,
+  eventRegistrationConfigs = {},
   onDeriveTask,
   onToast,
 }) {
@@ -712,6 +715,29 @@ export function CalendarManagerView({
                           <Lock className="h-3.5 w-3.5" /> Hacer Público
                         </>
                       )}
+                    </button>
+                  )}
+                  {onOpenRegistration && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenRegistration(ev)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        eventRegistrationConfigs[ev.id]?.enabled ||
+                        (ev.linkedQuickEventId &&
+                          eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
+                          ? 'bg-teal-50 hover:bg-teal-100 border-teal-300 text-teal-800'
+                          : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                      }`}
+                      title="Configurar formulario de inscripción, cupo y QR para este evento"
+                    >
+                      <UserPlus className="h-3.5 w-3.5 text-teal-700" />
+                      <span>
+                        {eventRegistrationConfigs[ev.id]?.enabled ||
+                        (ev.linkedQuickEventId &&
+                          eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
+                          ? 'Inscripción ✓'
+                          : 'Inscripción'}
+                      </span>
                     </button>
                   )}
                   <button

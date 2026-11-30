@@ -23,11 +23,29 @@ import { authService } from '../../services/authService';
 import { Modal } from '../common/Modal';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 
+const MATURITY_SHORT_LABELS = {
+  4: '4 · Consolidada',
+  3: '3 · Cumplida',
+  2: '2 · En proceso',
+  1: '1 · No se realizó',
+};
+
+function inferScaleMax(responsesList = []) {
+  const scales = responsesList
+    .map((r) => Number(r.scaleMax || 5))
+    .filter((n) => n > 0);
+  if (scales.length > 0 && scales.every((s) => s === 4)) return 4;
+  return 5;
+}
+
 function computeQuestionStats(responsesList = [], templates = []) {
   // Mapa auxiliar para recuperar el criterio ESA/PEPSAL en respuestas previas a la v3
   const criteriaByText = new Map();
   templates.forEach((tpl) => {
-    (tpl.questions || []).forEach((q) => {
+    const allQuestions = Array.isArray(tpl.sections) && tpl.sections.length > 0
+      ? tpl.sections.flatMap((s) => s.questions || [])
+      : tpl.questions || [];
+    allQuestions.forEach((q) => {
       if (q.text && q.criteria) {
         criteriaByText.set(String(q.text).trim(), q.criteria);
       }
@@ -38,17 +56,21 @@ function computeQuestionStats(responsesList = [], templates = []) {
 
   responsesList.forEach((r) => {
     (r.answers || []).forEach((a) => {
-      if (a.type !== 'rating' && a.type !== 'yesno') return;
+      if (a.type !== 'rating' && a.type !== 'maturity' && a.type !== 'yesno') return;
       const text = String(a.questionText || '').trim();
       if (!text) return;
-      const key = `${a.type}::${text}`;
+      const sectionTitle = String(a.sectionTitle || '').trim();
+      const key = `${a.type}::${sectionTitle}::${text}`;
       if (!map.has(key)) {
         map.set(key, {
           key,
           text,
+          sectionTitle,
           criteria: a.criteria || criteriaByText.get(text) || '',
           type: a.type,
+          scaleMax: a.type === 'maturity' ? 4 : 5,
           total: 0,
+          naCount: 0,
           sum: 0,
           distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
           yesCount: 0,
@@ -59,12 +81,27 @@ function computeQuestionStats(responsesList = [], templates = []) {
       if (!entry.criteria && a.criteria) {
         entry.criteria = a.criteria;
       }
+      if (!entry.sectionTitle && sectionTitle) {
+        entry.sectionTitle = sectionTitle;
+      }
       if (a.type === 'rating') {
         const val = Math.round(Number(a.value));
         if (val >= 1 && val <= 5) {
           entry.total += 1;
           entry.sum += val;
           entry.distribution[val] = (entry.distribution[val] || 0) + 1;
+        }
+      } else if (a.type === 'maturity') {
+        const raw = String(a.value ?? '').trim().toUpperCase();
+        if (raw === 'N/A' || raw === 'NA') {
+          entry.naCount += 1;
+        } else {
+          const val = Math.round(Number(a.value));
+          if (val >= 1 && val <= 4) {
+            entry.total += 1;
+            entry.sum += val;
+            entry.distribution[val] = (entry.distribution[val] || 0) + 1;
+          }
         }
       } else if (a.type === 'yesno') {
         const normalized = String(a.value || '').trim().toLowerCase();
@@ -80,15 +117,15 @@ function computeQuestionStats(responsesList = [], templates = []) {
   });
 
   return Array.from(map.values())
-    .filter((q) => q.total > 0)
+    .filter((q) => q.total > 0 || q.naCount > 0)
     .map((q) => {
-      if (q.type === 'rating') {
+      if (q.type === 'rating' || q.type === 'maturity') {
         return {
           ...q,
-          avg: (q.sum / q.total).toFixed(1),
+          avg: q.total > 0 ? (q.sum / q.total).toFixed(1) : '—',
         };
       }
-      const yesPct = Math.round((q.yesCount / q.total) * 100);
+      const yesPct = q.total > 0 ? Math.round((q.yesCount / q.total) * 100) : 0;
       return {
         ...q,
         yesPct,
@@ -236,50 +273,62 @@ export function EvaluationCenterView({
           plantel: r.plantel || 'General',
           count: 0,
           ratings: [],
+          scales: [],
           byAudience: new Map(),
           byPlantel: new Map(),
         });
       }
       const entry = map.get(key);
       entry.count += 1;
+      entry.scales.push(Number(r.scaleMax || 5));
       if (Number(r.averageRating) > 0) entry.ratings.push(Number(r.averageRating));
 
       const aud = r.audienceLabel || r.templateName || 'General';
       if (!entry.byAudience.has(aud)) {
-        entry.byAudience.set(aud, { label: aud, count: 0, ratings: [] });
+        entry.byAudience.set(aud, { label: aud, count: 0, ratings: [], scales: [] });
       }
       const audEntry = entry.byAudience.get(aud);
       audEntry.count += 1;
+      audEntry.scales.push(Number(r.scaleMax || 5));
       if (Number(r.averageRating) > 0) audEntry.ratings.push(Number(r.averageRating));
 
       const respPlantel = r.respondentPlantel || r.plantel || 'General';
       if (!entry.byPlantel.has(respPlantel)) {
-        entry.byPlantel.set(respPlantel, { label: respPlantel, count: 0, ratings: [] });
+        entry.byPlantel.set(respPlantel, { label: respPlantel, count: 0, ratings: [], scales: [] });
       }
       const pEntry = entry.byPlantel.get(respPlantel);
       pEntry.count += 1;
+      pEntry.scales.push(Number(r.scaleMax || 5));
       if (Number(r.averageRating) > 0) pEntry.ratings.push(Number(r.averageRating));
     });
 
+    const resolveScale = (scales = []) =>
+      scales.length > 0 && scales.every((s) => s === 4) ? 4 : 5;
+
     return Array.from(map.values()).map((e) => ({
       ...e,
+      scaleMax: resolveScale(e.scales),
       avg: e.ratings.length
         ? (e.ratings.reduce((s, n) => s + n, 0) / e.ratings.length).toFixed(1)
         : '—',
       audiences: Array.from(e.byAudience.values()).map((a) => ({
         ...a,
+        scaleMax: resolveScale(a.scales),
         avg: a.ratings.length
           ? (a.ratings.reduce((s, n) => s + n, 0) / a.ratings.length).toFixed(1)
           : '—',
       })),
       planteles: Array.from(e.byPlantel.values()).map((p) => ({
         ...p,
+        scaleMax: resolveScale(p.scales),
         avg: p.ratings.length
           ? (p.ratings.reduce((s, n) => s + n, 0) / p.ratings.length).toFixed(1)
           : '—',
       })),
     }));
   }, [filteredResponses]);
+
+  const globalScaleMax = useMemo(() => inferScaleMax(filteredResponses), [filteredResponses]);
 
   const globalAvg = useMemo(() => {
     const valid = filteredResponses.map((r) => Number(r.averageRating)).filter((n) => n > 0);
@@ -317,6 +366,7 @@ export function EvaluationCenterView({
       plantel: evEntry.plantel,
       count: evEntry.count,
       avg: evEntry.avg,
+      scaleMax: evEntry.scaleMax || inferScaleMax(evResponses),
       audiences: evEntry.audiences,
       planteles: evEntry.planteles || [],
       questionStats: computeQuestionStats(evResponses, templates),
@@ -335,14 +385,16 @@ export function EvaluationCenterView({
     const audMap = new Map();
     filteredResponses.forEach((r) => {
       const label = r.audienceLabel || r.templateName || 'General';
-      if (!audMap.has(label)) audMap.set(label, { label, count: 0, ratings: [] });
+      if (!audMap.has(label)) audMap.set(label, { label, count: 0, ratings: [], scales: [] });
       const entry = audMap.get(label);
       entry.count += 1;
+      entry.scales.push(Number(r.scaleMax || 5));
       if (Number(r.averageRating) > 0) entry.ratings.push(Number(r.averageRating));
     });
     const audiences = Array.from(audMap.values()).map((a) => ({
       label: a.label,
       count: a.count,
+      scaleMax: a.scales.length > 0 && a.scales.every((s) => s === 4) ? 4 : 5,
       avg: a.ratings.length
         ? (a.ratings.reduce((s, n) => s + n, 0) / a.ratings.length).toFixed(1)
         : '—',
@@ -357,6 +409,7 @@ export function EvaluationCenterView({
       plantel: plantelFilter === 'Todos' ? 'Todos los planteles' : plantelFilter,
       count: filteredResponses.length,
       avg: globalAvg,
+      scaleMax: globalScaleMax,
       audiences,
       questionStats,
       comments: openComments,
@@ -425,15 +478,20 @@ export function EvaluationCenterView({
       'Fecha evento',
       'Plantel del evento',
       'Plantel del participante',
+      'Nivel educativo',
+      'Asociación MJS',
       'Destinatario',
-      'Promedio (1-5)',
+      'Escala',
+      'Promedio',
       'Respuestas',
     ];
     const rows = filteredResponses.map((r) => {
       const summary = (r.answers || [])
-        .map((a) =>
-          `${a.criteria ? `[${a.criteria}] ` : ''}${a.questionText}: ${a.value}`
-        )
+        .map((a) => {
+          const secTag = a.sectionTitle ? `[${a.sectionTitle}] ` : '';
+          const critTag = a.criteria ? `(${a.criteria}) ` : '';
+          return `${secTag}${critTag}${a.questionText}: ${a.value}`;
+        })
         .join(' | ');
       return [
         r.submittedAt || '',
@@ -441,7 +499,10 @@ export function EvaluationCenterView({
         r.eventDate || '',
         r.plantel || '',
         r.respondentPlantel || r.plantel || '',
+        r.respondentLevel || '',
+        r.respondentMjsGroup || '',
         r.audienceLabel || '',
+        `1-${r.scaleMax || 5}`,
         r.averageRating ?? '',
         summary,
       ]
@@ -667,7 +728,9 @@ export function EvaluationCenterView({
               <div className="text-xs font-bold text-slate-400 uppercase">Promedio global</div>
               <div className="text-3xl font-black text-amber-600 mt-1 flex items-center gap-1.5">
                 <Star className="h-6 w-6 fill-pastoral-gold text-pastoral-gold" />
-                <span>{globalAvg} / 5</span>
+                <span>
+                  {globalAvg} / {globalScaleMax}
+                </span>
               </div>
             </div>
             <div className="rounded-3xl bg-white border border-slate-200 p-5 shadow-card">
@@ -688,7 +751,7 @@ export function EvaluationCenterView({
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
                 >
                   <option value="Todos">Plantel: Todos</option>
-                  {PLANTELES.map((p) => (
+                  {[...PLANTELES, 'TSJB (Templo San Juan Bosco)'].map((p) => (
                     <option key={p} value={p}>
                       {p}
                     </option>
@@ -799,7 +862,7 @@ export function EvaluationCenterView({
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 px-3 py-1.5 text-sm font-black">
                         <Star className="h-4 w-4 fill-pastoral-gold text-pastoral-gold" />
-                        {ev.avg}/5
+                        {ev.avg}/{ev.scaleMax || 5}
                       </span>
                       {onPrintReport && (
                         <button
@@ -847,7 +910,7 @@ export function EvaluationCenterView({
                           </div>
                         </div>
                         <span className="text-sm font-black text-pastoral shrink-0">
-                          {aud.avg}/5
+                          {aud.avg}/{aud.scaleMax || ev.scaleMax || 5}
                         </span>
                       </div>
                     ))}
@@ -871,7 +934,7 @@ export function EvaluationCenterView({
                             >
                               <span>{pl.label}</span>
                               <span className="font-black">
-                                {pl.count} resp. · {pl.avg}/5
+                                {pl.count} resp. · {pl.avg}/{pl.scaleMax || ev.scaleMax || 5}
                               </span>
                             </span>
                           ))}
@@ -899,111 +962,132 @@ export function EvaluationCenterView({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {questionStats.map((q, idx) => (
-                  <div
-                    key={q.key}
-                    className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <h3 className="text-xs sm:text-sm font-extrabold text-slate-800 leading-snug">
-                          {idx + 1}. {q.text}
-                        </h3>
-                        {q.criteria && (
-                          <span className="inline-flex items-center rounded-full bg-pastoral/10 text-pastoral px-2.5 py-0.5 text-[10px] font-bold">
-                            {q.criteria}
+                {questionStats.map((q, idx) => {
+                  const isNumericScale = q.type === 'rating' || q.type === 'maturity';
+                  const qScale = q.scaleMax || (q.type === 'maturity' ? 4 : 5);
+                  const numericAvg = Number(q.avg);
+                  const highThreshold = qScale === 4 ? 3.2 : 4;
+                  const midThreshold = qScale === 4 ? 2.4 : 3;
+                  const barPct = Number.isFinite(numericAvg)
+                    ? Math.min(100, Math.round((numericAvg / qScale) * 100))
+                    : 0;
+
+                  return (
+                    <div
+                      key={q.key}
+                      className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          {q.sectionTitle && (
+                            <span className="inline-flex items-center rounded-full bg-indigo-100 text-indigo-800 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide">
+                              {q.sectionTitle}
+                            </span>
+                          )}
+                          <h3 className="text-xs sm:text-sm font-extrabold text-slate-800 leading-snug">
+                            {idx + 1}. {q.text}
+                          </h3>
+                          {q.criteria && (
+                            <span className="inline-flex items-center rounded-full bg-pastoral/10 text-pastoral px-2.5 py-0.5 text-[10px] font-bold">
+                              {q.criteria}
+                            </span>
+                          )}
+                        </div>
+                        {isNumericScale ? (
+                          <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 px-2.5 py-1 text-xs font-black shrink-0">
+                            <Star className="h-3.5 w-3.5 fill-pastoral-gold text-pastoral-gold" />
+                            {q.avg}/{qScale}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 text-emerald-800 px-2.5 py-1 text-xs font-black shrink-0">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Sí {q.yesPct}%
                           </span>
                         )}
                       </div>
-                      {q.type === 'rating' ? (
-                        <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-900 px-2.5 py-1 text-xs font-black shrink-0">
-                          <Star className="h-3.5 w-3.5 fill-pastoral-gold text-pastoral-gold" />
-                          {q.avg}/5
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-100 text-emerald-800 px-2.5 py-1 text-xs font-black shrink-0">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Sí {q.yesPct}%
-                        </span>
-                      )}
-                    </div>
 
-                    {q.type === 'rating' && (
-                      <div className="space-y-2">
-                        {/* Barra principal de promedio */}
-                        <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              Number(q.avg) >= 4
-                                ? 'bg-emerald-500'
-                                : Number(q.avg) >= 3
-                                ? 'bg-amber-500'
-                                : 'bg-rose-500'
-                            }`}
-                            style={{
-                              width: `${Math.min(100, Math.round((Number(q.avg) / 5) * 100))}%`,
-                            }}
-                          />
-                        </div>
+                      {isNumericScale && (
+                        <div className="space-y-2">
+                          {/* Barra principal de promedio */}
+                          <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                numericAvg >= highThreshold
+                                  ? 'bg-emerald-500'
+                                  : numericAvg >= midThreshold
+                                  ? 'bg-amber-500'
+                                  : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
 
-                        {/* Distribución detallada 5★ a 1★ */}
-                        <div className="space-y-1 pt-1">
-                          {[5, 4, 3, 2, 1].map((star) => {
-                            const starCount = q.distribution[star] || 0;
-                            const pct = q.total ? Math.round((starCount / q.total) * 100) : 0;
-                            return (
-                              <div key={star} className="flex items-center gap-2 text-[11px]">
-                                <span className="w-7 font-bold text-slate-600 shrink-0">
-                                  {star}★
-                                </span>
-                                <div className="flex-1 h-2 rounded-full bg-slate-200/80 overflow-hidden">
-                                  <div
-                                    className="h-full rounded-full bg-pastoral"
-                                    style={{ width: `${pct}%` }}
-                                  />
+                          {/* Distribución detallada */}
+                          <div className="space-y-1 pt-1">
+                            {(q.type === 'maturity' ? [4, 3, 2, 1] : [5, 4, 3, 2, 1]).map((lvl) => {
+                              const lvlCount = q.distribution[lvl] || 0;
+                              const pct = q.total ? Math.round((lvlCount / q.total) * 100) : 0;
+                              return (
+                                <div key={lvl} className="flex items-center gap-2 text-[11px]">
+                                  <span
+                                    className={`${
+                                      q.type === 'maturity' ? 'w-28' : 'w-7'
+                                    } font-bold text-slate-600 shrink-0 truncate`}
+                                  >
+                                    {q.type === 'maturity' ? MATURITY_SHORT_LABELS[lvl] : `${lvl}★`}
+                                  </span>
+                                  <div className="flex-1 h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-pastoral"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                  <span className="w-16 text-right font-semibold text-slate-500 shrink-0">
+                                    {lvlCount} ({pct}%)
+                                  </span>
                                 </div>
-                                <span className="w-16 text-right font-semibold text-slate-500 shrink-0">
-                                  {starCount} ({pct}%)
-                                </span>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {q.type === 'yesno' && (
-                      <div className="space-y-2 pt-1">
-                        <div className="w-full h-4 rounded-full bg-slate-200 overflow-hidden flex">
-                          {q.yesPct > 0 && (
-                            <div
-                              className="h-full bg-emerald-500 transition-all"
-                              style={{ width: `${q.yesPct}%` }}
-                            />
-                          )}
-                          {q.noPct > 0 && (
-                            <div
-                              className="h-full bg-rose-500 transition-all"
-                              style={{ width: `${q.noPct}%` }}
-                            />
-                          )}
+                      {q.type === 'yesno' && (
+                        <div className="space-y-2 pt-1">
+                          <div className="w-full h-4 rounded-full bg-slate-200 overflow-hidden flex">
+                            {q.yesPct > 0 && (
+                              <div
+                                className="h-full bg-emerald-500 transition-all"
+                                style={{ width: `${q.yesPct}%` }}
+                              />
+                            )}
+                            {q.noPct > 0 && (
+                              <div
+                                className="h-full bg-rose-500 transition-all"
+                                style={{ width: `${q.noPct}%` }}
+                              />
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span className="text-emerald-700">
+                              Sí: {q.yesCount} ({q.yesPct}%)
+                            </span>
+                            <span className="text-rose-600">
+                              No: {q.noCount} ({q.noPct}%)
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-emerald-700">
-                            Sí: {q.yesCount} ({q.yesPct}%)
-                          </span>
-                          <span className="text-rose-600">
-                            No: {q.noCount} ({q.noPct}%)
-                          </span>
-                        </div>
-                      </div>
-                    )}
+                      )}
 
-                    <div className="text-[10px] font-semibold text-slate-400">
-                      Basado en {q.total} respuesta(s)
+                      <div className="text-[10px] font-semibold text-slate-400">
+                        Basado en {q.total} respuesta(s)
+                        {q.naCount > 0
+                          ? ` (${q.naCount} "No sé / No me enteré" excluidas del promedio)`
+                          : ''}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1075,7 +1159,13 @@ export function EvaluationCenterView({
                         isSelected ? 'text-blue-200' : 'text-slate-500'
                       }`}
                     >
-                      {tpl.audienceLabel} · {tpl.questions?.length || 0} preguntas
+                      {tpl.audienceLabel} ·{' '}
+                      {Array.isArray(tpl.sections) && tpl.sections.length > 0
+                        ? `${tpl.sections.length} secciones · ${tpl.sections.reduce(
+                            (sum, s) => sum + (s.questions?.length || 0),
+                            0
+                          )} preguntas`
+                        : `${tpl.questions?.length || 0} preguntas`}
                     </div>
                   </button>
                 );
@@ -1137,7 +1227,73 @@ export function EvaluationCenterView({
               </div>
             </div>
 
-            {/* Preguntas */}
+            {/* Preguntas (soporte v2 por secciones y v1 clásica) */}
+            {Array.isArray(activeTpl.sections) && activeTpl.sections.length > 0 ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    Estructura por Secciones ({activeTpl.sections.length} dimensiones ·{' '}
+                    {activeTpl.sections.reduce((s, sec) => s + (sec.questions?.length || 0), 0)}{' '}
+                    preguntas)
+                  </h3>
+                  <span className="rounded-full bg-indigo-100 text-indigo-800 px-2.5 py-0.5 text-[10px] font-extrabold">
+                    Motor v2 · Escala 1–{activeTpl.scaleMax || 5}
+                    {activeTpl.askLevel ? ' · Pide Nivel Educativo' : ''}
+                    {activeTpl.askMjsGroup ? ' · Pide Asociación MJS' : ''}
+                  </span>
+                </div>
+
+                {activeTpl.sections.map((sec, sIdx) => (
+                  <div
+                    key={sec.id || sIdx}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5"
+                  >
+                    <div>
+                      <div className="text-sm font-black text-pastoral-deep">{sec.title}</div>
+                      {sec.objective && (
+                        <p className="text-xs text-slate-500 mt-0.5">{sec.objective}</p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {(sec.questions || []).map((q, qIdx) => (
+                        <div
+                          key={q.id}
+                          className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-1"
+                        >
+                          <div className="text-xs font-bold text-slate-800">
+                            {qIdx + 1}. {q.text}
+                          </div>
+                          {q.friendlyText && (
+                            <div className="text-[11px] text-slate-500 italic">
+                              Versión amigable: “{q.friendlyText}”
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 font-bold">
+                              {q.type === 'maturity'
+                                ? 'Escala Madurez (1–4 + N/A)'
+                                : q.type === 'text'
+                                ? 'Texto abierto'
+                                : q.type}
+                            </span>
+                            {q.criteria && (
+                              <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 font-semibold">
+                                {q.criteria}
+                              </span>
+                            )}
+                            {Array.isArray(q.levelsVisible) && q.levelsVisible.length > 0 && (
+                              <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 font-bold">
+                                Niveles: {q.levelsVisible.join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
@@ -1231,6 +1387,7 @@ export function EvaluationCenterView({
                         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
                       >
                         <option value="rating">Estrellas (1 a 5)</option>
+                        <option value="maturity">Escala de madurez (1–4 + N/A)</option>
                         <option value="yesno">Sí / No</option>
                         <option value="text">Texto abierto</option>
                       </select>
@@ -1256,6 +1413,7 @@ export function EvaluationCenterView({
                 ))}
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

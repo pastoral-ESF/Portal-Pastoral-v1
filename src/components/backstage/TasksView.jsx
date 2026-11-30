@@ -395,6 +395,21 @@ export function TasksView({
   const todayIso = new Date().toISOString().slice(0, 10);
   const inTwoDaysIso = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
 
+  const currentMonthStartIso = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}-01`;
+  }, []);
+
+  const selectableEvents = useMemo(() => {
+    return unifiedEvents.filter((ev) => {
+      if (form.linkedEventId && ev.id === form.linkedEventId) return true;
+      const effectiveEnd = ev.endDate || ev.date || '';
+      return !effectiveEnd || effectiveEnd >= currentMonthStartIso;
+    });
+  }, [unifiedEvents, currentMonthStartIso, form.linkedEventId]);
+
   const urgentSummary = useMemo(() => {
     const activeWithDate = visibleTasks.filter((t) => !t.done && t.dueDate);
     const overdue = activeWithDate.filter((t) => t.dueDate < todayIso);
@@ -710,7 +725,7 @@ export function TasksView({
               className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm bg-white"
             >
               <option value="">— Ninguno (pendiente independiente) —</option>
-              {unifiedEvents.map((ev) => (
+              {selectableEvents.map((ev) => (
                 <option key={`${ev.source}-${ev.id}`} value={ev.id}>
                   {ev.date} · {ev.title} ({ev.plantel})
                 </option>

@@ -19,6 +19,7 @@ import {
   CheckSquare,
   Paperclip,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { PlantaFisicaModal } from './PlantaFisicaModal';
 import { Modal } from '../common/Modal';
@@ -53,6 +54,33 @@ const DEFAULT_MOBILIARIO = [
   { id: 'pf-5', material: 'Micrófonos', quantity: '', observations: '' },
   { id: 'pf-6', material: 'Templete', quantity: 'NO', observations: 'NO' },
 ];
+
+function parseScheduleTimeRange(timeStr = '') {
+  const matches = String(timeStr || '').match(/\d{1,2}:\d{2}/g) || [];
+  const pad = (t) => {
+    const [h, m] = t.split(':');
+    return `${String(h).padStart(2, '0')}:${m}`;
+  };
+  return {
+    start: matches[0] ? pad(matches[0]) : '',
+    end: matches[1] ? pad(matches[1]) : '',
+  };
+}
+
+function formatScheduleTimeRange(start = '', end = '') {
+  if (start && end) return `${start} - ${end}`;
+  return start || end || '';
+}
+
+function addMinutesToTime(timeStr = '09:00', mins = 30) {
+  const match = String(timeStr || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return '';
+  const total = Number(match[1]) * 60 + Number(match[2]) + mins;
+  const clamped = ((total % 1440) + 1440) % 1440;
+  const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const mm = String(clamped % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 function createDefaultPlantaFisica(cartaLike = {}) {
   const timeRange = [cartaLike.startTime, cartaLike.endTime].filter(Boolean).join(' - ');
@@ -197,8 +225,10 @@ export function CartaPlannerView({
   onSavePlantaFisica,
   onPrintPlantaFisica,
   onOpenEvaluation,
+  onOpenRegistration,
   onDeriveTask,
   eventEvaluationConfigs = {},
+  eventRegistrationConfigs = {},
   onDeleteCarta,
   onPrintCarta,
   onOpenPepsalTab,
@@ -303,12 +333,37 @@ export function CartaPlannerView({
   };
 
   const addScheduleRow = () => {
+    setForm((prev) => {
+      const lastRow = prev.schedule[prev.schedule.length - 1];
+      const { start: lastStart, end: lastEnd } = parseScheduleTimeRange(lastRow?.time || '');
+      const nextStart = lastEnd || (lastStart ? addMinutesToTime(lastStart, 30) : prev.startTime || '09:00');
+      const nextEnd = nextStart ? addMinutesToTime(nextStart, 30) : '';
+      return {
+        ...prev,
+        schedule: [
+          ...prev.schedule,
+          {
+            id: `sch-${Date.now()}`,
+            time: formatScheduleTimeRange(nextStart, nextEnd),
+            what: '',
+            where: '',
+            responsible: '',
+          },
+        ],
+      };
+    });
+  };
+
+  const updateScheduleTimePart = (idx, part, value) => {
     setForm((prev) => ({
       ...prev,
-      schedule: [
-        ...prev.schedule,
-        { id: `sch-${Date.now()}`, time: '', what: '', where: '', responsible: '' },
-      ],
+      schedule: prev.schedule.map((row, i) => {
+        if (i !== idx) return row;
+        const current = parseScheduleTimeRange(row.time);
+        const nextStart = part === 'start' ? value : current.start;
+        const nextEnd = part === 'end' ? value : current.end;
+        return { ...row, time: formatScheduleTimeRange(nextStart, nextEnd) };
+      }),
     }));
   };
 
@@ -811,6 +866,34 @@ export function CartaPlannerView({
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Marcar Realizada
+                      </button>
+                    )}
+                    {onOpenRegistration && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenRegistration({
+                            id: c.id,
+                            title: c.name,
+                            date: c.date,
+                            startTime: c.startTime,
+                            endTime: c.endTime,
+                            location: c.location,
+                            plantel:
+                              c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : c.plantel,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                          eventRegistrationConfigs[c.id]?.enabled
+                            ? 'bg-teal-50 hover:bg-teal-100 border-teal-300 text-teal-800'
+                            : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                        }`}
+                        title="Configurar inscripción, cupo y QR para esta actividad"
+                      >
+                        <UserPlus className="h-3.5 w-3.5 text-teal-700" />
+                        <span>
+                          {eventRegistrationConfigs[c.id]?.enabled ? 'Inscripción ✓' : 'Inscripción'}
+                        </span>
                       </button>
                     )}
                     {onOpenEvaluation && (
@@ -1474,7 +1557,7 @@ export function CartaPlannerView({
           <table className="w-full text-sm min-w-[680px]">
             <thead>
               <tr className="text-left text-xs font-extrabold text-slate-500 uppercase border-b border-slate-200">
-                <th className="py-2 pr-2 w-36">Hora</th>
+                <th className="py-2 pr-2 w-56">Hora (Inicio – Fin)</th>
                 <th className="py-2 px-2">¿Qué sucede?</th>
                 <th className="py-2 px-2 w-44">¿Dónde?</th>
                 <th className="py-2 px-2 w-44">Responsable</th>
@@ -1482,16 +1565,28 @@ export function CartaPlannerView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {form.schedule.map((row, idx) => (
+              {form.schedule.map((row, idx) => {
+                const { start: rowStart, end: rowEnd } = parseScheduleTimeRange(row.time);
+                return (
                 <tr key={row.id || idx}>
                   <td className="py-2 pr-2">
-                    <input
-                      type="text"
-                      value={row.time}
-                      onChange={(e) => updateScheduleRow(idx, 'time', e.target.value)}
-                      placeholder="09:00 - 09:30"
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:outline-none focus:border-pastoral"
-                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="time"
+                        value={rowStart}
+                        onChange={(e) => updateScheduleTimePart(idx, 'start', e.target.value)}
+                        aria-label="Hora de inicio"
+                        className="w-full min-w-[96px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
+                      />
+                      <span className="text-xs font-bold text-slate-400">–</span>
+                      <input
+                        type="time"
+                        value={rowEnd}
+                        onChange={(e) => updateScheduleTimePart(idx, 'end', e.target.value)}
+                        aria-label="Hora de fin"
+                        className="w-full min-w-[96px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
+                      />
+                    </div>
                   </td>
                   <td className="py-2 px-2">
                     <input
@@ -1532,7 +1627,8 @@ export function CartaPlannerView({
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

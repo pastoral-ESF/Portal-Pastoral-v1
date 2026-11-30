@@ -9,6 +9,8 @@ import {
   MapPin,
   Users,
   ArrowLeft,
+  ArrowRight,
+  Layers,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { evaluationService } from '../../services/evaluationService';
@@ -22,11 +24,108 @@ const RATING_LABELS = {
   5: 'Excelente',
 };
 
+const MATURITY_OPTIONS = [
+  {
+    value: 1,
+    code: '1',
+    title: 'No se realizó',
+    description: 'No se llevó a cabo o no lo percibí',
+  },
+  {
+    value: 2,
+    code: '2',
+    title: 'En proceso',
+    description: 'Se hizo de forma parcial o aislada',
+  },
+  {
+    value: 3,
+    code: '3',
+    title: 'Cumplida',
+    description: 'Se realizó de manera constante y adecuada',
+  },
+  {
+    value: 4,
+    code: '4',
+    title: 'Consolidada',
+    description: 'Se cumplió y generó impacto positivo visible',
+  },
+  {
+    value: 'N/A',
+    code: 'N/A',
+    title: 'No sé / No me enteré',
+    description: 'No tengo información suficiente o no participé en este punto',
+  },
+];
+
+const EDUCATIONAL_LEVEL_OPTIONS = [
+  'Secundaria',
+  'Preparatoria',
+  'Universitario / Profesionista',
+  'General / Transversal',
+];
+
+const MJS_ASSOCIATION_OPTIONS = [
+  'ads (Amigos de Domingo Savio)',
+  'PDB (Pandillas Don Bosco)',
+  'Acólitos',
+  'Realsa',
+  'Grumis',
+  'Forofos',
+  'ECOS',
+  'CJDB',
+  'Invitado / Aún no pertenezco',
+];
+
 function isOrganizerAudience(audience = '') {
   return /organizador|logística|logistica/i.test(String(audience || ''));
 }
 
-const RESPONDENT_PLANTEL_OPTIONS = ['Glandorff', 'Kennedy', 'Cordilleras', 'Otro / Invitado'];
+function normMatch(a = '', b = '') {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+
+/**
+ * Normaliza una plantilla v1 (questions: [...]) o v2 (sections: [...])
+ * a un arreglo uniforme de secciones.
+ */
+function normalizeTemplateSections(tpl) {
+  if (!tpl) return [];
+  if (Array.isArray(tpl.sections) && tpl.sections.length > 0) {
+    return tpl.sections.map((sec, idx) => ({
+      id: sec.id || `sec-${idx + 1}`,
+      title: sec.title || '',
+      objective: sec.objective || '',
+      questions: Array.isArray(sec.questions) ? sec.questions : [],
+    }));
+  }
+  return [
+    {
+      id: 'sec-default',
+      title: '',
+      objective: '',
+      questions: Array.isArray(tpl.questions) ? tpl.questions : [],
+    },
+  ];
+}
+
+function getQuestionDisplayText(question, template, audience) {
+  if (
+    question?.friendlyText &&
+    Array.isArray(template?.friendlyAudiences) &&
+    template.friendlyAudiences.some((aud) => normMatch(aud, audience))
+  ) {
+    return question.friendlyText;
+  }
+  return question?.text || '';
+}
+
+const RESPONDENT_PLANTEL_OPTIONS = [
+  'Glandorff',
+  'Kennedy',
+  'Cordilleras',
+  'TSJB (Templo San Juan Bosco)',
+  'Otro / Invitado',
+];
 
 export function PublicEvaluationView({
   event,
@@ -71,6 +170,9 @@ export function PublicEvaluationView({
 
   const [answersMap, setAnswersMap] = useState({});
   const [respondentPlantel, setRespondentPlantel] = useState('');
+  const [respondentLevel, setRespondentLevel] = useState('');
+  const [respondentMjsGroup, setRespondentMjsGroup] = useState('');
+  const [stepIndex, setStepIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [closeHint, setCloseHint] = useState(false);
@@ -96,6 +198,91 @@ export function PublicEvaluationView({
     if (activeTemplates.length === 1) return activeTemplates[0];
     return null;
   }, [activeTemplates, audienceTemplateMap, selectedAudience, selectedTemplateId, templates]);
+
+  const shouldAskPlantel =
+    typeof config?.askPlantel === 'boolean'
+      ? config.askPlantel
+      : !['Glandorff', 'Kennedy', 'Cordilleras'].includes(String(event?.plantel || 'General'));
+
+  const shouldAskLevel = Boolean(config?.askLevel || selectedTemplate?.askLevel);
+  const shouldAskMjsGroup = Boolean(config?.askMjsGroup || selectedTemplate?.askMjsGroup);
+
+  const mjsGroupOptions = useMemo(() => {
+    if (Array.isArray(selectedTemplate?.mjsGroupOptions) && selectedTemplate.mjsGroupOptions.length > 0) {
+      return selectedTemplate.mjsGroupOptions;
+    }
+    return MJS_ASSOCIATION_OPTIONS;
+  }, [selectedTemplate]);
+
+  const isSectionedTemplate = Boolean(
+    selectedTemplate && Array.isArray(selectedTemplate.sections) && selectedTemplate.sections.length > 0
+  );
+
+  // Normalización y filtrado dinámico por rol (rolesVisible) y nivel educativo (levelsVisible)
+  const visibleSections = useMemo(() => {
+    if (!selectedTemplate) return [];
+    const normalized = normalizeTemplateSections(selectedTemplate);
+    const activeAudience =
+      selectedAudience || selectedTemplate.audienceLabel || selectedTemplate.name || '';
+
+    return normalized
+      .map((sec) => {
+        const filteredQuestions = (sec.questions || []).filter((q) => {
+          if (Array.isArray(q.rolesVisible) && q.rolesVisible.length > 0) {
+            const roleOk = q.rolesVisible.some((r) => normMatch(r, activeAudience));
+            if (!roleOk) return false;
+          }
+          if (Array.isArray(q.levelsVisible) && q.levelsVisible.length > 0) {
+            if (!respondentLevel) return false;
+            const levelOk = q.levelsVisible.some((lvl) => normMatch(lvl, respondentLevel));
+            if (!levelOk) return false;
+          }
+          return true;
+        });
+        return { ...sec, questions: filteredQuestions };
+      })
+      .filter((sec) => sec.questions.length > 0);
+  }, [selectedTemplate, selectedAudience, respondentLevel]);
+
+  const levelOptions = useMemo(() => {
+    const baseOptions =
+      Array.isArray(selectedTemplate?.levelOptions) && selectedTemplate.levelOptions.length > 0
+        ? selectedTemplate.levelOptions
+        : EDUCATIONAL_LEVEL_OPTIONS;
+    if (normMatch(selectedAudience, 'Alumno')) {
+      return baseOptions.filter((lvl) => lvl !== 'General / Transversal');
+    }
+    return baseOptions;
+  }, [selectedAudience, selectedTemplate]);
+
+  useEffect(() => {
+    if (respondentLevel && !levelOptions.includes(respondentLevel)) {
+      setRespondentLevel('');
+    }
+  }, [levelOptions, respondentLevel]);
+
+  useEffect(() => {
+    setRespondentMjsGroup('');
+  }, [selectedTemplateId]);
+
+  const safeStepIndex = Math.min(stepIndex, Math.max(0, visibleSections.length - 1));
+  const isWizard = visibleSections.length > 1;
+  const currentSection = visibleSections[safeStepIndex] || {
+    id: 'sec-default',
+    title: '',
+    objective: '',
+    questions: [],
+  };
+
+  useEffect(() => {
+    setStepIndex(0);
+  }, [selectedAudience, selectedTemplateId]);
+
+  useEffect(() => {
+    if (stepIndex > Math.max(0, visibleSections.length - 1)) {
+      setStepIndex(Math.max(0, visibleSections.length - 1));
+    }
+  }, [stepIndex, visibleSections.length]);
 
   useEffect(() => {
     if (selectedAudience) return;
@@ -291,10 +478,53 @@ export function PublicEvaluationView({
     );
   }
 
-  const shouldAskPlantel =
-    typeof config?.askPlantel === 'boolean'
-      ? config.askPlantel
-      : !['Glandorff', 'Kennedy', 'Cordilleras'].includes(String(event?.plantel || 'General'));
+  const activeAudienceLabel =
+    selectedAudience || selectedTemplate?.audienceLabel || selectedTemplate?.name || '';
+
+  const validateSectionQuestions = (section) => {
+    for (const q of section?.questions || []) {
+      const val = answersMap[q.id];
+      if (q.required && (val === undefined || val === null || String(val).trim() === '')) {
+        const displayText = getQuestionDisplayText(q, selectedTemplate, activeAudienceLabel);
+        setError(`Por favor responde: "${displayText}"`);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const scrollFormTop = () => {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleNextStep = () => {
+    if (safeStepIndex === 0) {
+      if (shouldAskPlantel && !respondentPlantel) {
+        setError('Por favor selecciona de qué plantel participas.');
+        return;
+      }
+      if (shouldAskLevel && !respondentLevel) {
+        setError('Por favor selecciona tu nivel educativo.');
+        return;
+      }
+      if (shouldAskMjsGroup && !respondentMjsGroup) {
+        setError('Por favor selecciona de qué asociación del MJS participas.');
+        return;
+      }
+    }
+    if (!validateSectionQuestions(currentSection)) return;
+    setError('');
+    setStepIndex((prev) => Math.min(prev + 1, Math.max(0, visibleSections.length - 1)));
+    scrollFormTop();
+  };
+
+  const handlePrevStep = () => {
+    setError('');
+    setStepIndex((prev) => Math.max(0, prev - 1));
+    scrollFormTop();
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -305,11 +535,23 @@ export function PublicEvaluationView({
       return;
     }
 
-    // Validar obligatorias
-    for (const q of selectedTemplate.questions || []) {
-      const val = answersMap[q.id];
-      if (q.required && (val === undefined || val === null || String(val).trim() === '')) {
-        setError(`Por favor responde: "${q.text}"`);
+    if (shouldAskLevel && !respondentLevel) {
+      setError('Por favor selecciona tu nivel educativo.');
+      return;
+    }
+
+    if (shouldAskMjsGroup && !respondentMjsGroup) {
+      setError('Por favor selecciona de qué asociación del MJS participas.');
+      return;
+    }
+
+    // Validar obligatorias de todas las secciones visibles
+    for (let i = 0; i < visibleSections.length; i += 1) {
+      if (!validateSectionQuestions(visibleSections[i])) {
+        if (isWizard && i !== safeStepIndex) {
+          setStepIndex(i);
+          scrollFormTop();
+        }
         return;
       }
     }
@@ -317,19 +559,25 @@ export function PublicEvaluationView({
     setError('');
     setSubmitting(true);
     try {
-      const answers = (selectedTemplate.questions || []).map((q) => ({
-        questionId: q.id,
-        questionText: q.text,
-        criteria: q.criteria || '',
-        type: q.type,
-        value: answersMap[q.id] ?? '',
-      }));
+      const answers = visibleSections.flatMap((sec) =>
+        (sec.questions || []).map((q) => ({
+          questionId: q.id,
+          questionText: q.text,
+          criteria: q.criteria || '',
+          type: q.type,
+          value: answersMap[q.id] ?? '',
+          ...(isSectionedTemplate || sec.title
+            ? { sectionId: sec.id, sectionTitle: sec.title || '' }
+            : {}),
+        }))
+      );
 
-      const ratingValues = answers
-        .filter((a) => a.type === 'rating' && Number(a.value) > 0)
+      // Promedio: incluye 'rating' y 'maturity' con valor numérico > 0 (ignora 'N/A')
+      const numericValues = answers
+        .filter((a) => (a.type === 'rating' || a.type === 'maturity') && Number(a.value) > 0)
         .map((a) => Number(a.value));
-      const averageRating = ratingValues.length
-        ? Number((ratingValues.reduce((s, n) => s + n, 0) / ratingValues.length).toFixed(2))
+      const averageRating = numericValues.length
+        ? Number((numericValues.reduce((s, n) => s + n, 0) / numericValues.length).toFixed(2))
         : null;
 
       await evaluationService.submitResponse({
@@ -340,12 +588,15 @@ export function PublicEvaluationView({
         respondentPlantel: shouldAskPlantel
           ? respondentPlantel
           : event.plantel || 'General',
+        ...(shouldAskLevel ? { respondentLevel } : {}),
+        ...(shouldAskMjsGroup ? { respondentMjsGroup } : {}),
+        scaleMax: selectedTemplate.scaleMax || 5,
         category: event.category || 'Pastoral',
         esaDimensionId: event.esaDimensionId || '',
         pepsalAreaId: event.pepsalAreaId || '',
         templateId: selectedTemplate.id,
         templateName: selectedTemplate.name,
-        audienceLabel: selectedAudience || selectedTemplate.audienceLabel || selectedTemplate.name,
+        audienceLabel: activeAudienceLabel,
         answers,
         averageRating,
       });
@@ -507,17 +758,60 @@ export function PublicEvaluationView({
             </div>
 
             <div className="space-y-6">
-              {shouldAskPlantel && (
+              {/* Barra de progreso del Wizard cuando hay más de 1 sección */}
+              {isWizard && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-pastoral-deep">
+                    <span>
+                      Paso {safeStepIndex + 1} de {visibleSections.length}
+                    </span>
+                    <span className="text-slate-500">
+                      {Math.round(((safeStepIndex + 1) / visibleSections.length) * 100)}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-pastoral to-pastoral-cyan transition-all duration-300"
+                      style={{
+                        width: `${Math.round(((safeStepIndex + 1) / visibleSections.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Encabezado de sección / dimensión */}
+              {(currentSection.title || currentSection.objective) && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1">
+                  {currentSection.title && (
+                    <div className="flex items-center gap-2 text-sm sm:text-base font-black text-pastoral-deep">
+                      <Layers className="h-4 w-4 text-pastoral shrink-0" />
+                      <span>{currentSection.title}</span>
+                    </div>
+                  )}
+                  {currentSection.objective && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      {currentSection.objective}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Preguntas de contexto (Plantel y Nivel Educativo) en el primer paso */}
+              {(!isWizard || safeStepIndex === 0) && shouldAskPlantel && (
                 <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-2.5">
                   <label className="block text-sm font-extrabold text-pastoral-deep">
                     ¿De qué plantel participas? <span className="text-rose-500">*</span>
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {RESPONDENT_PLANTEL_OPTIONS.map((p) => (
                       <button
                         key={p}
                         type="button"
-                        onClick={() => setRespondentPlantel(p)}
+                        onClick={() => {
+                          setRespondentPlantel(p);
+                          setError('');
+                        }}
                         className={`rounded-xl border py-2.5 px-2 text-xs font-extrabold transition-all ${
                           respondentPlantel === p
                             ? 'bg-pastoral text-white border-pastoral shadow-sm'
@@ -531,84 +825,211 @@ export function PublicEvaluationView({
                 </div>
               )}
 
-              {(selectedTemplate.questions || []).map((q, idx) => (
-                <div key={q.id} className="space-y-2.5">
-                  <label className="block text-sm font-extrabold text-slate-800 leading-snug">
-                    {idx + 1}. {q.text}
-                    {q.required && <span className="text-rose-500 ml-1">*</span>}
+              {(!isWizard || safeStepIndex === 0) && shouldAskLevel && (
+                <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-2.5">
+                  <label className="block text-sm font-extrabold text-pastoral-deep">
+                    ¿En qué nivel educativo participas? <span className="text-rose-500">*</span>
                   </label>
+                  <div
+                    className={`grid gap-2 ${
+                      levelOptions.length === 2
+                        ? 'grid-cols-2'
+                        : levelOptions.length === 3
+                        ? 'grid-cols-1 sm:grid-cols-3'
+                        : 'grid-cols-2 sm:grid-cols-3'
+                    }`}
+                  >
+                    {levelOptions.map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => {
+                          setRespondentLevel(lvl);
+                          setError('');
+                        }}
+                        className={`rounded-xl border py-2.5 px-2 text-xs font-extrabold transition-all ${
+                          respondentLevel === lvl
+                            ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-pastoral/50'
+                        }`}
+                      >
+                        {lvl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-                  {q.type === 'rating' && (
-                    <div className="space-y-1.5">
-                      <div className="grid grid-cols-5 gap-2">
-                        {[1, 2, 3, 4, 5].map((starVal) => {
-                          const current = Number(answersMap[q.id] || 0);
-                          const active = current >= starVal;
+              {(!isWizard || safeStepIndex === 0) && shouldAskMjsGroup && (
+                <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-2.5">
+                  <label className="block text-sm font-extrabold text-pastoral-deep">
+                    ¿De qué asociación del MJS participas? <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {mjsGroupOptions.map((grp) => (
+                      <button
+                        key={grp}
+                        type="button"
+                        onClick={() => {
+                          setRespondentMjsGroup(grp);
+                          setError('');
+                        }}
+                        className={`rounded-xl border py-2.5 px-2.5 text-xs font-extrabold transition-all ${
+                          respondentMjsGroup === grp
+                            ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-pastoral/50'
+                        }`}
+                      >
+                        {grp}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(currentSection.questions || []).map((q, idx) => {
+                const displayLabel = getQuestionDisplayText(
+                  q,
+                  selectedTemplate,
+                  activeAudienceLabel
+                );
+                return (
+                  <div key={q.id} className="space-y-2.5">
+                    <label className="block text-sm font-extrabold text-slate-800 leading-snug">
+                      {idx + 1}. {displayLabel}
+                      {q.required && <span className="text-rose-500 ml-1">*</span>}
+                    </label>
+
+                    {q.type === 'maturity' && (
+                      <div className="grid grid-cols-1 gap-2">
+                        {MATURITY_OPTIONS.map((opt) => {
+                          const isSelected = answersMap[q.id] === opt.value;
+                          const isNA = opt.value === 'N/A';
                           return (
                             <button
-                              key={starVal}
+                              key={String(opt.value)}
                               type="button"
-                              onClick={() =>
-                                setAnswersMap((prev) => ({ ...prev, [q.id]: starVal }))
-                              }
-                              className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition-all ${
-                                active
-                                  ? 'bg-pastoral-gold/20 border-pastoral-gold text-amber-950 shadow-sm'
-                                  : 'bg-slate-50 border-slate-200 text-slate-400 hover:border-pastoral-gold/50'
+                              onClick={() => {
+                                setAnswersMap((prev) => ({ ...prev, [q.id]: opt.value }));
+                                setError('');
+                              }}
+                              className={`w-full text-left rounded-2xl border px-3.5 py-3 transition-all flex items-start gap-3 ${
+                                isSelected
+                                  ? isNA
+                                    ? 'bg-slate-700 text-white border-slate-700 shadow-sm'
+                                    : 'bg-pastoral text-white border-pastoral shadow-sm'
+                                  : isNA
+                                  ? 'bg-slate-50/70 border-dashed border-slate-300 text-slate-600 hover:border-slate-400'
+                                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-pastoral/50 hover:bg-pastoral/5'
                               }`}
                             >
-                              <Star
-                                className={`h-5 w-5 ${
-                                  active ? 'fill-pastoral-gold text-pastoral-gold' : ''
+                              <span
+                                className={`inline-flex items-center justify-center rounded-xl text-xs font-black min-w-[2.25rem] h-7 px-2 shrink-0 mt-0.5 ${
+                                  isSelected
+                                    ? 'bg-white/20 text-white'
+                                    : isNA
+                                    ? 'bg-slate-200 text-slate-600'
+                                    : 'bg-white border border-slate-200 text-pastoral'
                                 }`}
-                              />
-                              <span className="text-xs font-extrabold mt-1">{starVal}</span>
+                              >
+                                {opt.code}
+                              </span>
+                              <span className="min-w-0">
+                                <span className="block text-xs sm:text-sm font-extrabold leading-snug">
+                                  {opt.code} · {opt.title}
+                                </span>
+                                <span
+                                  className={`block text-[11px] sm:text-xs mt-0.5 leading-snug ${
+                                    isSelected ? 'text-blue-100' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {opt.description}
+                                </span>
+                              </span>
                             </button>
                           );
                         })}
                       </div>
-                      <div className="flex justify-between text-[10px] font-semibold text-slate-400 px-1">
-                        <span>1 · Muy bajo</span>
-                        <span>
-                          {answersMap[q.id] ? RATING_LABELS[answersMap[q.id]] : ''}
-                        </span>
-                        <span>5 · Excelente</span>
+                    )}
+
+                    {q.type === 'rating' && (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-5 gap-2">
+                          {[1, 2, 3, 4, 5].map((starVal) => {
+                            const current = Number(answersMap[q.id] || 0);
+                            const active = current >= starVal;
+                            return (
+                              <button
+                                key={starVal}
+                                type="button"
+                                onClick={() => {
+                                  setAnswersMap((prev) => ({ ...prev, [q.id]: starVal }));
+                                  setError('');
+                                }}
+                                className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition-all ${
+                                  active
+                                    ? 'bg-pastoral-gold/20 border-pastoral-gold text-amber-950 shadow-sm'
+                                    : 'bg-slate-50 border-slate-200 text-slate-400 hover:border-pastoral-gold/50'
+                                }`}
+                              >
+                                <Star
+                                  className={`h-5 w-5 ${
+                                    active ? 'fill-pastoral-gold text-pastoral-gold' : ''
+                                  }`}
+                                />
+                                <span className="text-xs font-extrabold mt-1">{starVal}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex justify-between text-[10px] font-semibold text-slate-400 px-1">
+                          <span>1 · Muy bajo</span>
+                          <span>
+                            {answersMap[q.id] ? RATING_LABELS[answersMap[q.id]] : ''}
+                          </span>
+                          <span>5 · Excelente</span>
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {q.type === 'yesno' && (
-                    <div className="grid grid-cols-2 gap-3">
-                      {['Sí', 'No'].map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setAnswersMap((prev) => ({ ...prev, [q.id]: opt }))}
-                          className={`rounded-2xl border py-3 text-sm font-extrabold transition-all ${
-                            answersMap[q.id] === opt
-                              ? 'bg-pastoral text-white border-pastoral shadow-sm'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-pastoral/40'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    {q.type === 'yesno' && (
+                      <div className="grid grid-cols-2 gap-3">
+                        {['Sí', 'No'].map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              setAnswersMap((prev) => ({ ...prev, [q.id]: opt }));
+                              setError('');
+                            }}
+                            className={`rounded-2xl border py-3 text-sm font-extrabold transition-all ${
+                              answersMap[q.id] === opt
+                                ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-pastoral/40'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
-                  {q.type === 'text' && (
-                    <textarea
-                      rows={3}
-                      value={answersMap[q.id] || ''}
-                      onChange={(e) =>
-                        setAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))
-                      }
-                      placeholder="Escribe tu comentario aquí (confidencial)..."
-                      className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral"
-                    />
-                  )}
-                </div>
-              ))}
+                    {q.type === 'text' && (
+                      <textarea
+                        rows={3}
+                        value={answersMap[q.id] || ''}
+                        onChange={(e) =>
+                          setAnswersMap((prev) => ({ ...prev, [q.id]: e.target.value }))
+                        }
+                        placeholder={
+                          q.placeholder || 'Escribe tu comentario aquí (confidencial)...'
+                        }
+                        className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral"
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {error && (
@@ -617,14 +1038,49 @@ export function PublicEvaluationView({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-60 text-white font-black text-sm py-3.5 shadow-md transition-all"
-            >
-              <Send className="h-4 w-4" />
-              <span>{submitting ? 'Enviando evaluación...' : 'Enviar mi Evaluación'}</span>
-            </button>
+            {isWizard ? (
+              <div className="flex items-center gap-3 pt-1">
+                {safeStepIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePrevStep}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-extrabold text-sm px-5 py-3.5 transition-colors"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>Anterior</span>
+                  </button>
+                )}
+
+                {safeStepIndex < visibleSections.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={handleNextStep}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-black text-sm py-3.5 shadow-md transition-all"
+                  >
+                    <span>Siguiente</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-60 text-white font-black text-sm py-3.5 shadow-md transition-all"
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>{submitting ? 'Enviando evaluación...' : 'Enviar mi Evaluación'}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-60 text-white font-black text-sm py-3.5 shadow-md transition-all"
+              >
+                <Send className="h-4 w-4" />
+                <span>{submitting ? 'Enviando evaluación...' : 'Enviar mi Evaluación'}</span>
+              </button>
+            )}
           </form>
         )}
       </div>

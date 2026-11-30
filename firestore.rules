@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Estado compartido del Portal Pastoral (calendario, cartas, avisos, buzón público y configuraciones)
+    match /portal_pastoral/{docId} {
+      allow read, write: if true;
+    }
+
+    // Perfiles y roles del equipo de Pastoral (solo usuarios autenticados)
+    match /users/{uid} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Respuestas de Evaluaciones Pastorales (envío público sin sesión; edición/borrado solo equipo autenticado)
+    match /evaluations/{evalId} {
+      allow create, read: if true;
+      allow update, delete: if request.auth != null;
+    }
+
+    // Inscripciones y Pase de Lista de Eventos (registro público sin sesión; pase de lista/borrado solo equipo autenticado)
+    match /registrations/{regId} {
+      allow create, read: if true;
+      allow update, delete: if request.auth != null;
+    }
+
+    // Bitácora de Cambios (solo lectura y creación por equipo autenticado; inmutable, nadie puede editar ni borrar)
+    match /activityLogs/{logId} {
+      allow read, create: if request.auth != null;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { ROLES, isFullAdminRole, isPastoralTeamRole } from './constants/config';
 import { storageService, buildUnifiedCalendarEvents } from './services/storageService';
 import { authService } from './services/authService';
+import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
 import { NOTION_CALENDAR_2026_2027 } from './data/notionCalendar2026';
 import { ToastContainer } from './components/common/ToastContainer';
@@ -18,6 +19,7 @@ import { MultimediaView } from './components/public/MultimediaView';
 import { AccompanimentBoxView } from './components/public/AccompanimentBoxView';
 import { VafejeView } from './components/public/VafejeView';
 import { PublicEvaluationView } from './components/public/PublicEvaluationView';
+import { PublicRegistrationView } from './components/public/PublicRegistrationView';
 
 // Vistas Backstage
 import { BackstageGate } from './components/backstage/BackstageGate';
@@ -28,15 +30,20 @@ import { PepsalView } from './components/backstage/PepsalView';
 import { PrintableCarta } from './components/backstage/PrintableCarta';
 import { PrintablePlantaFisica } from './components/backstage/PrintablePlantaFisica';
 import { PrintableEvaluationReport } from './components/backstage/PrintableEvaluationReport';
+import { PrintableAttendanceList } from './components/backstage/PrintableAttendanceList';
+import { PrintablePermissionSlip } from './components/backstage/PrintablePermissionSlip';
 import { PrintableQrPoster } from './components/backstage/PrintableQrPoster';
 import { buildQrImageUrl } from './services/evaluationService';
 import { CalendarManagerView } from './components/backstage/CalendarManagerView';
 import { EvaluationCenterView } from './components/backstage/EvaluationCenterView';
 import { EventEvaluationModal } from './components/backstage/EventEvaluationModal';
+import { RegistrationCenterView } from './components/backstage/RegistrationCenterView';
+import { EventRegistrationModal } from './components/backstage/EventRegistrationModal';
 import { MjsRepositoryView } from './components/backstage/MjsRepositoryView';
 import { AdminPanelView } from './components/backstage/AdminPanelView';
 import { PortalContentEditorView } from './components/backstage/PortalContentEditorView';
 import { UsersProfileView } from './components/backstage/UsersProfileView';
+import { AuditLogView } from './components/backstage/AuditLogView';
 
 function parseEvaluationHash() {
   if (typeof window === 'undefined') return null;
@@ -52,11 +59,23 @@ function parseEvaluationHash() {
   };
 }
 
+function parseRegistrationHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = window.location.hash || '';
+  if (!rawHash.toLowerCase().startsWith('#registro=')) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const eventId = params.get('registro');
+  if (!eventId) return null;
+  return { eventId };
+}
+
 export default function App() {
   const [db, setDb] = useState(() => storageService.getAllData());
   const [evalRoute, setEvalRoute] = useState(() => parseEvaluationHash());
+  const [regRoute, setRegRoute] = useState(() => parseRegistrationHash());
   const [mode, setMode] = useState(() => {
     if (parseEvaluationHash()) return 'evaluate';
+    if (parseRegistrationHash()) return 'register';
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -65,13 +84,15 @@ export default function App() {
       }
     }
     return 'gate'; // Página principal: Login del Departamento de Pastoral
-  }); // 'gate' | 'backstage' | 'public' | 'evaluate'
+  }); // 'gate' | 'backstage' | 'public' | 'evaluate' | 'register'
   const [publicTab, setPublicTab] = useState('home');
   const [currentUser, setCurrentUser] = useState(null);
   const [backstageTab, setBackstageTab] = useState('dashboard');
   const [editingCartaIntent, setEditingCartaIntent] = useState(null);
   const [taskEventIntent, setTaskEventIntent] = useState(null);
   const [evaluatingEvent, setEvaluatingEvent] = useState(null);
+  const [registeringEvent, setRegisteringEvent] = useState(null);
+  const [registrationCenterEventId, setRegistrationCenterEventId] = useState('');
   const [printJob, setPrintJob] = useState(null); // { type: 'carta' | 'plantaFisica', data }
   const [toasts, setToasts] = useState([]);
 
@@ -106,10 +127,14 @@ export default function App() {
     });
 
     const handleHashChange = () => {
-      const parsed = parseEvaluationHash();
-      setEvalRoute(parsed);
-      if (parsed) {
+      const parsedEval = parseEvaluationHash();
+      const parsedReg = parseRegistrationHash();
+      setEvalRoute(parsedEval);
+      setRegRoute(parsedReg);
+      if (parsedEval) {
         setMode('evaluate');
+      } else if (parsedReg) {
+        setMode('register');
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -266,6 +291,20 @@ export default function App() {
     }, 160);
   };
 
+  const handlePrintAttendanceList = (reportData) => {
+    setPrintJob({ type: 'attendanceList', data: reportData });
+    setTimeout(() => {
+      window.print();
+    }, 160);
+  };
+
+  const handlePrintPermissionSlip = (slipData) => {
+    setPrintJob({ type: 'permissionSlip', data: slipData });
+    setTimeout(() => {
+      window.print();
+    }, 140);
+  };
+
   const handlePrintQrPoster = (posterData) => {
     setPrintJob({ type: 'qrPoster', data: posterData });
     let printed = false;
@@ -282,10 +321,35 @@ export default function App() {
     setTimeout(triggerPrint, 1200);
   };
 
+  // --- Registro automático en Bitácora de Cambios ---
+  const recordAudit = useCallback(
+    (module, action, targetTitle, details = '', plantel = '') => {
+      auditService
+        .logActivity({
+          actor: currentUser,
+          module,
+          action,
+          targetTitle,
+          details,
+          plantel,
+        })
+        .catch(() => {});
+    },
+    [currentUser]
+  );
+
   // --- Handlers de Persistencia ---
   const handleSaveCarta = (carta) => {
+    const isEdit = Boolean(carta.id);
     const updated = storageService.saveCarta(carta);
     setDb(updated);
+    recordAudit(
+      'Carta Descriptiva',
+      isEdit ? 'Editó' : 'Creó',
+      carta.name || 'Sin título',
+      `Estatus: ${carta.status || 'En planeación'} · Visibilidad: ${carta.visibility || 'interno'}`,
+      carta.plantel === 'Otro' && carta.customPlantel ? carta.customPlantel : carta.plantel
+    );
     addToast(
       carta.visibility === 'publico'
         ? 'Carta Descriptiva guardada y publicada en el Calendario Público'
@@ -324,15 +388,31 @@ export default function App() {
   };
 
   const handleDeleteCarta = (id) => {
+    const target = (db.cartasDescriptivas || []).find((c) => c.id === id);
     const updated = storageService.deleteCarta(id);
     setDb(updated);
+    recordAudit(
+      'Carta Descriptiva',
+      'Eliminó',
+      target?.name || id,
+      '',
+      target?.plantel || ''
+    );
     addToast('Carta Descriptiva eliminada', 'info');
   };
 
   const handleApproveCarta = (id) => {
+    const target = (db.cartasDescriptivas || []).find((c) => c.id === id);
     const approver = currentUser?.name || 'Departamento de Pastoral';
     const updated = storageService.approveCarta(id, approver);
     setDb(updated);
+    recordAudit(
+      'Carta Descriptiva',
+      'Aprobó',
+      target?.name || id,
+      `Aprobada por ${approver}`,
+      target?.plantel || ''
+    );
     addToast(`Carta Descriptiva aprobada por ${approver}`);
   };
 
@@ -345,23 +425,42 @@ export default function App() {
   const handleAddTask = (task) => {
     const updated = storageService.addTask(task);
     setDb(updated);
+    recordAudit('Pendientes', 'Creó', task.title || 'Pendiente', '', task.plantel || '');
     addToast('Pendiente guardado correctamente');
   };
 
   const handleUpdateTask = (id, updates) => {
+    const target = (db.tasks || []).find((t) => t.id === id);
     const updated = storageService.updateTask(id, updates);
     setDb(updated);
+    recordAudit(
+      'Pendientes',
+      'Editó',
+      updates.title || target?.title || id,
+      '',
+      updates.plantel || target?.plantel || ''
+    );
     addToast('Pendiente actualizado correctamente');
   };
 
   const handleToggleTaskDone = (id) => {
+    const target = (db.tasks || []).find((t) => t.id === id);
     const updated = storageService.toggleTaskDone(id);
     setDb(updated);
+    recordAudit(
+      'Pendientes',
+      target?.done ? 'Reabrió' : 'Completó',
+      target?.title || id,
+      '',
+      target?.plantel || ''
+    );
   };
 
   const handleDeleteTask = (id) => {
+    const target = (db.tasks || []).find((t) => t.id === id);
     const updated = storageService.deleteTask(id);
     setDb(updated);
+    recordAudit('Pendientes', 'Eliminó', target?.title || id, '', target?.plantel || '');
     addToast('Pendiente eliminado', 'info');
   };
 
@@ -374,12 +473,21 @@ export default function App() {
   const handleSaveEvaluationTemplates = (templates) => {
     const updated = storageService.saveEvaluationTemplates(templates);
     setDb(updated);
+    recordAudit('Evaluaciones', 'Editó', 'Plantillas de Evaluación', `${templates.length} plantilla(s)`);
     addToast('Plantillas de evaluación guardadas correctamente');
   };
 
   const handleSaveEventEvaluationConfig = (eventId, config) => {
+    const ev = [...allUnifiedEvents, ...(db.customEvaluations || [])].find((e) => e.id === eventId);
     const updated = storageService.saveEventEvaluationConfig(eventId, config);
     setDb(updated);
+    recordAudit(
+      'Evaluaciones',
+      config?.enabled ? 'Abrió / Configuró' : 'Cerró',
+      ev?.title || eventId,
+      '',
+      ev?.plantel || ''
+    );
   };
 
   const handleCreateCustomEvaluation = (item) => {
@@ -392,31 +500,95 @@ export default function App() {
     };
     const updated = storageService.saveCustomEvaluation(newItem);
     setDb(updated);
+    recordAudit('Evaluaciones', 'Creó', newItem.title || id, 'Evaluación institucional', newItem.plantel || '');
     addToast('Evaluación institucional creada. Configura destinatarios y QR.');
     return newItem;
   };
 
   const handleDeleteCustomEvaluation = (evalId) => {
+    const target = (db.customEvaluations || []).find((e) => e.id === evalId);
     const updated = storageService.deleteCustomEvaluation(evalId);
     setDb(updated);
+    recordAudit('Evaluaciones', 'Eliminó', target?.title || evalId, '', target?.plantel || '');
     addToast('Evaluación institucional eliminada de la lista', 'info');
   };
 
+  const handleSaveEventRegistrationConfig = (eventId, config) => {
+    const ev = [...allUnifiedEvents, ...(db.customRegistrations || [])].find((e) => e.id === eventId);
+    const updated = storageService.saveEventRegistrationConfig(eventId, config);
+    setDb(updated);
+    recordAudit(
+      'Inscripciones',
+      config?.enabled ? 'Abrió / Configuró' : 'Cerró',
+      ev?.title || eventId,
+      config?.maxCapacity ? `Cupo: ${config.maxCapacity}` : '',
+      ev?.plantel || ''
+    );
+  };
+
+  const handleCreateCustomRegistration = (item) => {
+    const id = `reg-inst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newItem = {
+      ...item,
+      id,
+      source: 'custom-reg',
+      category: 'Inscripción / Evento',
+    };
+    const updated = storageService.saveCustomRegistration(newItem);
+    setDb(updated);
+    recordAudit('Inscripciones', 'Creó', newItem.title || id, 'Inscripción libre', newItem.plantel || '');
+    addToast('Registro creado. Configura campos, cupo y QR.');
+    return newItem;
+  };
+
+  const handleDeleteCustomRegistration = (regEventId) => {
+    const target = (db.customRegistrations || []).find((e) => e.id === regEventId);
+    const updated = storageService.deleteCustomRegistration(regEventId);
+    setDb(updated);
+    recordAudit('Inscripciones', 'Eliminó', target?.title || regEventId, '', target?.plantel || '');
+    addToast('Inscripción libre eliminada de la lista', 'info');
+  };
+
+  const handleDeleteEventRegistration = (eventId) => {
+    const ev = [...allUnifiedEvents, ...(db.customRegistrations || [])].find((e) => e.id === eventId);
+    const updated = storageService.deleteEventRegistrationConfig(eventId);
+    setDb(updated);
+    recordAudit('Inscripciones', 'Eliminó', ev?.title || eventId, 'Eliminó configuración e inscritos', ev?.plantel || '');
+  };
+
   const handleSaveQuickEvent = (event) => {
+    const isEdit = Boolean(event.id);
     const updated = storageService.saveQuickEvent(event);
     setDb(updated);
+    recordAudit(
+      'Calendario',
+      isEdit ? 'Editó' : 'Creó',
+      event.title || 'Evento',
+      event.date || '',
+      event.plantel || ''
+    );
     addToast('Evento de calendario guardado');
   };
 
   const handleDeleteQuickEvent = (id) => {
+    const target = (db.quickEvents || []).find((e) => e.id === id);
     const updated = storageService.deleteQuickEvent(id);
     setDb(updated);
+    recordAudit('Calendario', 'Eliminó', target?.title || id, target?.date || '', target?.plantel || '');
     addToast('Evento eliminado del calendario', 'info');
   };
 
   const handleToggleQuickVisibility = (id) => {
+    const target = (db.quickEvents || []).find((e) => e.id === id);
     const updated = storageService.toggleQuickEventVisibility(id);
     setDb(updated);
+    recordAudit(
+      'Calendario',
+      'Cambió visibilidad',
+      target?.title || id,
+      target?.visibility === 'publico' ? 'Pasó a Interno' : 'Pasó a Público',
+      target?.plantel || ''
+    );
     addToast('Visibilidad del evento actualizada', 'info');
   };
 
@@ -445,12 +617,15 @@ export default function App() {
   const handleAddNotice = (notice) => {
     const updated = storageService.addNotice(notice);
     setDb(updated);
+    recordAudit('Avisos', 'Creó', notice.title || 'Aviso', '', notice.plantel || '');
     addToast('Aviso oficial publicado en el Portal Público');
   };
 
   const handleDeleteNotice = (id) => {
+    const target = (db.notices || []).find((n) => n.id === id);
     const updated = storageService.deleteNotice(id);
     setDb(updated);
+    recordAudit('Avisos', 'Eliminó', target?.title || id, '', target?.plantel || '');
     addToast('Aviso eliminado', 'info');
   };
 
@@ -462,12 +637,15 @@ export default function App() {
   const handleAddMjsResource = (resource) => {
     const updated = storageService.addMjsResource(resource);
     setDb(updated);
+    recordAudit('Recursos Pastoral', 'Agregó', resource.title || 'Recurso', resource.group || '');
     addToast('Recurso agregado al Repositorio MJS');
   };
 
   const handleDeleteMjsResource = (id) => {
+    const target = (db.mjsResources || []).find((r) => r.id === id);
     const updated = storageService.deleteMjsResource(id);
     setDb(updated);
+    recordAudit('Recursos Pastoral', 'Eliminó', target?.title || id, target?.group || '');
     addToast('Recurso eliminado', 'info');
   };
 
@@ -500,6 +678,8 @@ export default function App() {
       {printJob?.type === 'carta' && <PrintableCarta carta={printJob.data} />}
       {printJob?.type === 'plantaFisica' && <PrintablePlantaFisica solicitud={printJob.data} />}
       {printJob?.type === 'evalReport' && <PrintableEvaluationReport report={printJob.data} />}
+      {printJob?.type === 'attendanceList' && <PrintableAttendanceList report={printJob.data} />}
+      {printJob?.type === 'permissionSlip' && <PrintablePermissionSlip slip={printJob.data} />}
       {printJob?.type === 'qrPoster' && <PrintableQrPoster poster={printJob.data} />}
 
       {/* Interfaz principal oculta durante @media print */}
@@ -517,6 +697,18 @@ export default function App() {
             preselectedAudience={evalRoute.audience}
             currentUser={currentUser}
             onAuthenticatedUser={(user) => setCurrentUser(user)}
+          />
+        )}
+
+        {mode === 'register' && regRoute && (
+          <PublicRegistrationView
+            event={
+              [...allUnifiedEvents, ...(db.customRegistrations || [])].find(
+                (e) => e.id === regRoute.eventId || e.linkedQuickEventId === regRoute.eventId
+              ) || null
+            }
+            config={(db.eventRegistrationConfigs || {})[regRoute.eventId]}
+            onPrintPermissionSlip={handlePrintPermissionSlip}
           />
         )}
 
@@ -591,11 +783,13 @@ export default function App() {
                 onSavePlantaFisica={handleSavePlantaFisica}
                 onPrintPlantaFisica={handlePrintPlantaFisica}
                 onOpenEvaluation={(ev) => setEvaluatingEvent(ev)}
+                onOpenRegistration={(ev) => setRegisteringEvent(ev)}
                 onDeriveTask={(ev) => {
                   setTaskEventIntent(ev);
                   setBackstageTab('pendientes');
                 }}
                 eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
+                eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
                 onDeleteCarta={handleDeleteCarta}
                 onPrintCarta={handlePrintCarta}
                 onOpenPepsalTab={() => setBackstageTab('pepsal')}
@@ -637,11 +831,31 @@ export default function App() {
                   }
                 }}
                 onOpenEvaluation={(ev) => setEvaluatingEvent(ev)}
+                onOpenRegistration={(ev) => setRegisteringEvent(ev)}
                 onDeriveTask={(ev) => {
                   setTaskEventIntent(ev);
                   setBackstageTab('pendientes');
                 }}
                 eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
+                eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+                onToast={addToast}
+              />
+            )}
+
+            {backstageTab === 'inscripciones' && isPastoralTeam && (
+              <RegistrationCenterView
+                unifiedEvents={scopedUnifiedEvents}
+                customRegistrations={db.customRegistrations || []}
+                eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+                initialEventId={registrationCenterEventId}
+                onClearInitialEvent={() => setRegistrationCenterEventId('')}
+                canManageAll={isFullAdmin}
+                restrictedPlantel={auxPlantel}
+                onCreateCustomRegistration={handleCreateCustomRegistration}
+                onDeleteCustomRegistration={handleDeleteCustomRegistration}
+                onDeleteEventRegistration={handleDeleteEventRegistration}
+                onOpenRegistration={(ev) => setRegisteringEvent(ev)}
+                onPrintAttendanceList={handlePrintAttendanceList}
                 onToast={addToast}
               />
             )}
@@ -704,6 +918,10 @@ export default function App() {
               />
             )}
 
+            {backstageTab === 'bitacora' && (
+              <AuditLogView onToast={addToast} />
+            )}
+
             {backstageTab === 'perfil' && (
               <UsersProfileView
                 currentUser={currentUser}
@@ -724,6 +942,28 @@ export default function App() {
               onClose={() => setEvaluatingEvent(null)}
               onSaveConfig={handleSaveEventEvaluationConfig}
               onPrintQrPoster={handlePrintQrPoster}
+              onToast={addToast}
+            />
+
+            <EventRegistrationModal
+              open={Boolean(registeringEvent)}
+              event={registeringEvent}
+              config={
+                registeringEvent
+                  ? (db.eventRegistrationConfigs || {})[registeringEvent.id] ||
+                    (registeringEvent.linkedQuickEventId
+                      ? (db.eventRegistrationConfigs || {})[registeringEvent.linkedQuickEventId]
+                      : null)
+                  : null
+              }
+              onClose={() => setRegisteringEvent(null)}
+              onSaveConfig={handleSaveEventRegistrationConfig}
+              onPrintQrPoster={handlePrintQrPoster}
+              onPrintPermissionSlip={handlePrintPermissionSlip}
+              onOpenCenter={(eventId) => {
+                setRegistrationCenterEventId(eventId);
+                setBackstageTab('inscripciones');
+              }}
               onToast={addToast}
             />
           </BackstageShell>
@@ -748,7 +988,11 @@ export default function App() {
                 />
               )}
               {publicTab === 'calendario' && (
-                <PublicCalendarView events={publicEvents} onToast={addToast} />
+                <PublicCalendarView
+                  events={publicEvents}
+                  eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+                  onToast={addToast}
+                />
               )}
               {publicTab === 'mjs' && (
                 <MjsDirectoryView

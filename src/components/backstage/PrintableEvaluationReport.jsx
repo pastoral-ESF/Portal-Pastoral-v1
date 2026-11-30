@@ -2,6 +2,13 @@ import React from 'react';
 import { LogoImage } from '../common/LogoImage';
 import { AGUINALDO_ACTUAL } from '../../constants/config';
 
+const MATURITY_PRINT_LABELS = {
+  4: '4·Consolidada',
+  3: '3·Cumplida',
+  2: '2·En proceso',
+  1: '1·No se realizó',
+};
+
 /**
  * Reporte imprimible / PDF (tamaño Carta) de Evaluación Pastoral por Evento.
  * Visible únicamente durante @media print (clase "print-only").
@@ -15,6 +22,7 @@ export function PrintableEvaluationReport({ report }) {
     plantel,
     count,
     avg,
+    scaleMax = 5,
     audiences = [],
     planteles = [],
     questionStats = [],
@@ -80,7 +88,9 @@ export function PrintableEvaluationReport({ report }) {
             </div>
             <div className="text-center rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5">
               <div className="text-[9px] font-bold uppercase text-amber-800">Promedio</div>
-              <div className="text-lg font-black text-amber-900">{avg} / 5</div>
+              <div className="text-lg font-black text-amber-900">
+                {avg} / {scaleMax}
+              </div>
             </div>
           </div>
         </div>
@@ -102,24 +112,27 @@ export function PrintableEvaluationReport({ report }) {
                   Respuestas
                 </th>
                 <th className="border border-slate-300 px-3 py-1.5 text-center font-bold w-28">
-                  Promedio (1–5)
+                  Promedio (1–{scaleMax})
                 </th>
               </tr>
             </thead>
             <tbody>
-              {audiences.map((aud) => (
-                <tr key={aud.label} className="even:bg-slate-50">
-                  <td className="border border-slate-300 px-3 py-1.5 font-semibold text-slate-800">
-                    {aud.label}
-                  </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-center font-bold">
-                    {aud.count}
-                  </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-center font-black text-[#2B3890]">
-                    {aud.avg} / 5
-                  </td>
-                </tr>
-              ))}
+              {audiences.map((aud) => {
+                const audScale = aud.scaleMax || scaleMax;
+                return (
+                  <tr key={aud.label} className="even:bg-slate-50">
+                    <td className="border border-slate-300 px-3 py-1.5 font-semibold text-slate-800">
+                      {aud.label}
+                    </td>
+                    <td className="border border-slate-300 px-3 py-1.5 text-center font-bold">
+                      {aud.count}
+                    </td>
+                    <td className="border border-slate-300 px-3 py-1.5 text-center font-black text-[#2B3890]">
+                      {aud.avg} / {audScale}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -143,24 +156,27 @@ export function PrintableEvaluationReport({ report }) {
                     Respuestas
                   </th>
                   <th className="border border-slate-300 px-3 py-1.5 text-center font-bold w-28">
-                    Promedio (1–5)
+                    Promedio (1–{scaleMax})
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {planteles.map((pl) => (
-                  <tr key={pl.label} className="even:bg-slate-50">
-                    <td className="border border-slate-300 px-3 py-1.5 font-semibold text-slate-800">
-                      {pl.label}
-                    </td>
-                    <td className="border border-slate-300 px-3 py-1.5 text-center font-bold">
-                      {pl.count}
-                    </td>
-                    <td className="border border-slate-300 px-3 py-1.5 text-center font-black text-[#2B3890]">
-                      {pl.avg} / 5
-                    </td>
-                  </tr>
-                ))}
+                {planteles.map((pl) => {
+                  const plScale = pl.scaleMax || scaleMax;
+                  return (
+                    <tr key={pl.label} className="even:bg-slate-50">
+                      <td className="border border-slate-300 px-3 py-1.5 font-semibold text-slate-800">
+                        {pl.label}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-1.5 text-center font-bold">
+                        {pl.count}
+                      </td>
+                      <td className="border border-slate-300 px-3 py-1.5 text-center font-black text-[#2B3890]">
+                        {pl.avg} / {plScale}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -173,78 +189,102 @@ export function PrintableEvaluationReport({ report }) {
             2. Resultados y Gráficas por Pregunta
           </h2>
           <div className="space-y-3">
-            {questionStats.map((q, idx) => (
-              <div
-                key={q.key}
-                className="rounded-lg border border-slate-300 p-3 break-inside-avoid"
-              >
-                <div className="flex items-start justify-between gap-3 mb-1.5">
-                  <div>
-                    <div className="text-xs font-bold text-slate-900">
-                      {idx + 1}. {q.text}
-                    </div>
-                    {q.criteria && (
-                      <div className="text-[9.5px] font-bold text-[#2B3890] mt-0.5">
-                        Criterio: {q.criteria}
+            {questionStats.map((q, idx) => {
+              const isNumericScale = q.type === 'rating' || q.type === 'maturity';
+              const qScale = q.scaleMax || (q.type === 'maturity' ? 4 : 5);
+              const numericAvg = Number(q.avg);
+              const pctWidth = Number.isFinite(numericAvg)
+                ? Math.min(100, Math.round((numericAvg / qScale) * 100))
+                : 0;
+              return (
+                <div
+                  key={q.key}
+                  className="rounded-lg border border-slate-300 p-3 break-inside-avoid"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-1.5">
+                    <div>
+                      {q.sectionTitle && (
+                        <div className="text-[9px] font-extrabold uppercase tracking-wider text-indigo-700 mb-0.5">
+                          {q.sectionTitle}
+                        </div>
+                      )}
+                      <div className="text-xs font-bold text-slate-900">
+                        {idx + 1}. {q.text}
                       </div>
+                      {q.criteria && (
+                        <div className="text-[9.5px] font-bold text-[#2B3890] mt-0.5">
+                          Criterio: {q.criteria}
+                        </div>
+                      )}
+                    </div>
+                    {isNumericScale && (
+                      <span className="text-xs font-black text-[#2B3890] shrink-0">
+                        {q.avg} / {qScale} ({q.total}
+                        {q.naCount > 0 ? `, ${q.naCount} N/A` : ''})
+                      </span>
+                    )}
+                    {q.type === 'yesno' && (
+                      <span className="text-xs font-black text-emerald-700 shrink-0">
+                        Sí {q.yesPct}% · No {q.noPct}%
+                      </span>
                     )}
                   </div>
-                  {q.type === 'rating' && (
-                    <span className="text-xs font-black text-[#2B3890] shrink-0">
-                      {q.avg} / 5 ({q.total})
-                    </span>
+
+                  {isNumericScale && (
+                    <div className="space-y-1.5">
+                      <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full bg-[#2B3890] rounded-full"
+                          style={{ width: `${pctWidth}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-[10px] text-slate-600">
+                        {(q.type === 'maturity' ? [4, 3, 2, 1] : [5, 4, 3, 2, 1]).map((lvl) => (
+                          <span key={lvl}>
+                            <strong>
+                              {q.type === 'maturity' ? MATURITY_PRINT_LABELS[lvl] : `${lvl}★`}:
+                            </strong>{' '}
+                            {q.distribution[lvl] || 0} (
+                            {q.total
+                              ? Math.round(((q.distribution[lvl] || 0) / q.total) * 100)
+                              : 0}
+                            %)
+                          </span>
+                        ))}
+                        {q.naCount > 0 && (
+                          <span className="text-slate-500">
+                            <strong>No sé / No me enteré:</strong> {q.naCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   )}
+
                   {q.type === 'yesno' && (
-                    <span className="text-xs font-black text-emerald-700 shrink-0">
-                      Sí {q.yesPct}% · No {q.noPct}%
-                    </span>
+                    <div className="space-y-1">
+                      <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden flex">
+                        <div
+                          className="h-full bg-emerald-600"
+                          style={{ width: `${q.yesPct}%` }}
+                        />
+                        <div
+                          className="h-full bg-rose-500"
+                          style={{ width: `${q.noPct}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[10px] font-semibold text-slate-600">
+                        <span>
+                          Sí: {q.yesCount} ({q.yesPct}%)
+                        </span>
+                        <span>
+                          No: {q.noCount} ({q.noPct}%)
+                        </span>
+                      </div>
+                    </div>
                   )}
                 </div>
-
-                {q.type === 'rating' && (
-                  <div className="space-y-1.5">
-                    <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
-                      <div
-                        className="h-full bg-[#2B3890] rounded-full"
-                        style={{ width: `${Math.min(100, Math.round((Number(q.avg) / 5) * 100))}%` }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-3 text-[10px] text-slate-600">
-                      {[5, 4, 3, 2, 1].map((star) => (
-                        <span key={star}>
-                          <strong>{star}★:</strong> {q.distribution[star] || 0} (
-                          {q.total ? Math.round(((q.distribution[star] || 0) / q.total) * 100) : 0}
-                          %)
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {q.type === 'yesno' && (
-                  <div className="space-y-1">
-                    <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden flex">
-                      <div
-                        className="h-full bg-emerald-600"
-                        style={{ width: `${q.yesPct}%` }}
-                      />
-                      <div
-                        className="h-full bg-rose-500"
-                        style={{ width: `${q.noPct}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[10px] font-semibold text-slate-600">
-                      <span>
-                        Sí: {q.yesCount} ({q.yesPct}%)
-                      </span>
-                      <span>
-                        No: {q.noCount} ({q.noPct}%)
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

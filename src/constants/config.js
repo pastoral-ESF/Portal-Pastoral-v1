@@ -52,14 +52,14 @@ export const CARTA_PLANTEL_OPTIONS = [
 ];
 
 export const EVALUATION_AUDIENCE_OPTIONS = [
-  'Alumno / Participante',
-  'Docente / Colaborador',
+  'Alumno',
   'Padre / Madre de Familia',
-  'Equipo Organizador',
-  'Núcleo de la CEP',
+  'Maestro / Docente',
   'Agente de Pastoral',
-  'Animador MJS',
-  'Padrinos / Invitados',
+  'Salesiano',
+  'Directivo',
+  'Personal administrativo',
+  'Personal de planta física',
 ];
 
 export const EVENT_CATEGORIES = [

@@ -1,0 +1,951 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  ClipboardList,
+  RefreshCw,
+  Download,
+  Printer,
+  Plus,
+  QrCode,
+  Trash2,
+  Search,
+  CheckCircle2,
+  Circle,
+  FileCheck2,
+  BadgeDollarSign,
+  Phone,
+  AlertTriangle,
+  Users,
+  Sparkles,
+  Lock,
+} from 'lucide-react';
+import {
+  registrationService,
+  REGISTRATION_LEVEL_OPTIONS,
+  REGISTRATION_MJS_OPTIONS,
+} from '../../services/registrationService';
+import { authService } from '../../services/authService';
+import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
+import { Modal } from '../common/Modal';
+
+export function RegistrationCenterView({
+  unifiedEvents = [],
+  customRegistrations = [],
+  eventRegistrationConfigs = {},
+  initialEventId = '',
+  onClearInitialEvent,
+  canManageAll = false,
+  restrictedPlantel = null,
+  onCreateCustomRegistration,
+  onDeleteCustomRegistration,
+  onDeleteEventRegistration,
+  onOpenRegistration,
+  onPrintAttendanceList,
+  onToast,
+}) {
+  const [registrations, setRegistrations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [eventFilter, setEventFilter] = useState(initialEventId || 'Todos');
+  const [plantelFilter, setPlantelFilter] = useState(restrictedPlantel || 'Todos');
+  const [levelFilter, setLevelFilter] = useState('Todos');
+  const [mjsFilter, setMjsFilter] = useState('Todos');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [updatingId, setUpdatingId] = useState('');
+
+  // Modal protegido con contraseña para eliminar toda una inscripción y sus registros
+  const [deleteTargetEvent, setDeleteTargetEvent] = useState(null);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingEvent, setDeletingEvent] = useState(false);
+
+  // Modal para crear Inscripción Libre / Institucional (sin calendario)
+  const [newOpen, setNewOpen] = useState(false);
+  const [newForm, setNewForm] = useState({
+    title: '',
+    plantel: restrictedPlantel || 'General',
+    date: new Date().toISOString().slice(0, 10),
+    location: '',
+  });
+
+  useEffect(() => {
+    if (initialEventId) {
+      setEventFilter(initialEventId);
+      if (onClearInitialEvent) onClearInitialEvent();
+    }
+  }, [initialEventId, onClearInitialEvent]);
+
+  const loadRegistrations = async () => {
+    setLoading(true);
+    try {
+      const list = await registrationService.listAllRegistrations();
+      setRegistrations(list);
+    } catch (err) {
+      console.warn('No se pudieron cargar las inscripciones:', err);
+      if (onToast) {
+        onToast(
+          'No se pudieron leer las inscripciones. Verifica las reglas de Firestore para la colección "registrations".',
+          'error'
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadRegistrations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const allKnownEvents = useMemo(
+    () => [...unifiedEvents, ...customRegistrations],
+    [unifiedEvents, customRegistrations]
+  );
+
+  // Eventos con inscripción activa, configurada o con inscritos ya registrados
+  const configuredEvents = useMemo(() => {
+    const regEventIds = new Set(registrations.map((r) => r.eventId).filter(Boolean));
+    const known = allKnownEvents.filter(
+      (ev) =>
+        Boolean(eventRegistrationConfigs[ev.id]) ||
+        Boolean(ev.linkedQuickEventId && eventRegistrationConfigs[ev.linkedQuickEventId]) ||
+        regEventIds.has(ev.id) ||
+        (ev.linkedQuickEventId && regEventIds.has(ev.linkedQuickEventId))
+    );
+    const knownIds = new Set(
+      known.flatMap((ev) => [ev.id, ev.linkedQuickEventId].filter(Boolean))
+    );
+    const orphanMap = new Map();
+    registrations.forEach((r) => {
+      if (r.eventId && !knownIds.has(r.eventId) && !orphanMap.has(r.eventId)) {
+        orphanMap.set(r.eventId, {
+          id: r.eventId,
+          title: r.eventTitle || r.eventId,
+          date: r.eventDate || '',
+          plantel: r.eventPlantel || 'General',
+        });
+      }
+    });
+    return [...known, ...Array.from(orphanMap.values())];
+  }, [allKnownEvents, eventRegistrationConfigs, registrations]);
+
+  // Respuestas visibles (si es Auxiliar, solo su plantel)
+  const scopedRegistrations = useMemo(() => {
+    if (!restrictedPlantel) return registrations;
+    return registrations.filter(
+      (r) => r.plantel === restrictedPlantel || r.eventPlantel === restrictedPlantel
+    );
+  }, [registrations, restrictedPlantel]);
+
+  const distinctEvents = useMemo(() => {
+    const map = new Map();
+    configuredEvents.forEach((ev) => {
+      map.set(ev.id, { id: ev.id, title: ev.title, date: ev.date || '', plantel: ev.plantel || 'General' });
+    });
+    scopedRegistrations.forEach((r) => {
+      if (r.eventId && !map.has(r.eventId)) {
+        map.set(r.eventId, {
+          id: r.eventId,
+          title: r.eventTitle || r.eventId,
+          date: r.eventDate || '',
+          plantel: r.eventPlantel || 'General',
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [configuredEvents, scopedRegistrations]);
+
+  const filteredRegistrations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const selectedEvObj =
+      eventFilter !== 'Todos' ? configuredEvents.find((e) => e.id === eventFilter) : null;
+    return scopedRegistrations.filter((r) => {
+      if (eventFilter !== 'Todos') {
+        const matchesEvent =
+          r.eventId === eventFilter ||
+          (selectedEvObj?.linkedQuickEventId && r.eventId === selectedEvObj.linkedQuickEventId);
+        if (!matchesEvent) return false;
+      }
+      if (plantelFilter !== 'Todos' && r.plantel !== plantelFilter) return false;
+      if (levelFilter !== 'Todos' && r.level !== levelFilter) return false;
+      if (mjsFilter !== 'Todos' && r.mjsGroup !== mjsFilter) return false;
+      if (q) {
+        const hay = [r.fullName, r.gradeGroup, r.phone, r.email, r.mjsGroup, r.eventTitle]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [scopedRegistrations, eventFilter, plantelFilter, levelFilter, mjsFilter, searchQuery]);
+
+  const attendedCount = useMemo(
+    () => filteredRegistrations.filter((r) => r.attended).length,
+    [filteredRegistrations]
+  );
+
+  const activeConfig = eventFilter !== 'Todos' ? eventRegistrationConfigs[eventFilter] : null;
+  const showPermissionCol =
+    Boolean(activeConfig?.fields?.trackPermission) ||
+    filteredRegistrations.some((r) => r.permissionSigned);
+  const showPaymentCol =
+    Boolean(activeConfig?.fields?.trackPayment) ||
+    filteredRegistrations.some((r) => r.paid);
+
+  const handleToggleFlag = async (reg, field) => {
+    const nextVal = !reg[field];
+    setUpdatingId(`${reg.id}-${field}`);
+    // Optimistic UI update
+    setRegistrations((prev) =>
+      prev.map((item) => (item.id === reg.id ? { ...item, [field]: nextVal } : item))
+    );
+    try {
+      await registrationService.updateRegistration(reg.id, { [field]: nextVal });
+    } catch (err) {
+      console.error(err);
+      // Rollback
+      setRegistrations((prev) =>
+        prev.map((item) => (item.id === reg.id ? { ...item, [field]: !nextVal } : item))
+      );
+      if (onToast) onToast('No se pudo actualizar el registro en Firestore.', 'error');
+    } finally {
+      setUpdatingId('');
+    }
+  };
+
+  const handleDeleteReg = async (reg) => {
+    if (!window.confirm(`¿Eliminar la inscripción de "${reg.fullName}"?`)) return;
+    try {
+      await registrationService.deleteRegistration(reg.id);
+      setRegistrations((prev) => prev.filter((item) => item.id !== reg.id));
+      if (onToast) onToast('Inscripción eliminada', 'info');
+    } catch (err) {
+      console.error(err);
+      if (onToast) onToast('No se pudo eliminar la inscripción.', 'error');
+    }
+  };
+
+  const handleConfirmDeleteEventRegistration = async (e) => {
+    e.preventDefault();
+    if (!deleteTargetEvent) return;
+    setDeleteError('');
+    setDeletingEvent(true);
+    try {
+      await authService.verifyCurrentPassword(confirmPassword);
+
+      const toDelete = registrations.filter((r) => r.eventId === deleteTargetEvent.id);
+      for (const item of toDelete) {
+        await registrationService.deleteRegistration(item.id);
+      }
+
+      setRegistrations((prev) => prev.filter((r) => r.eventId !== deleteTargetEvent.id));
+      if (onDeleteEventRegistration) {
+        onDeleteEventRegistration(deleteTargetEvent.id);
+      } else if (deleteTargetEvent.source === 'custom-reg' && onDeleteCustomRegistration) {
+        onDeleteCustomRegistration(deleteTargetEvent.id);
+      }
+      if (eventFilter === deleteTargetEvent.id) {
+        setEventFilter('Todos');
+      }
+      setDeleteTargetEvent(null);
+      setConfirmPassword('');
+      if (onToast) {
+        onToast(
+          `Inscripción de "${deleteTargetEvent.title}" eliminada (${toDelete.length} registro(s) borrados)`,
+          'info'
+        );
+      }
+    } catch (err) {
+      setDeleteError(err?.message || 'No se pudo eliminar la inscripción.');
+    } finally {
+      setDeletingEvent(false);
+    }
+  };
+
+  const handleCreateCustom = (e) => {
+    e.preventDefault();
+    if (!newForm.title.trim() || !onCreateCustomRegistration) return;
+    const created = onCreateCustomRegistration({
+      title: newForm.title.trim(),
+      plantel: newForm.plantel || 'General',
+      date: newForm.date || '',
+      location: newForm.location.trim(),
+    });
+    setNewOpen(false);
+    setNewForm({
+      title: '',
+      plantel: restrictedPlantel || 'General',
+      date: new Date().toISOString().slice(0, 10),
+      location: '',
+    });
+    if (created && onOpenRegistration) {
+      onOpenRegistration(created);
+    }
+  };
+
+  const exportCsv = () => {
+    const headers = [
+      'Fecha registro',
+      'Evento',
+      'Nombre completo',
+      'Edad',
+      'Plantel',
+      'Perfil',
+      'Nivel educativo',
+      'Grado y Grupo',
+      'Asociación MJS',
+      'Teléfono',
+      'Correo',
+      'Contacto emergencia',
+      'Tel. emergencia',
+      'Indicaciones médicas',
+      'Talla playera',
+      'Asistió',
+      'Permiso firmado',
+      'Cuota / Pago',
+      'Respuestas extra',
+    ];
+    const rows = filteredRegistrations.map((r) => {
+      const extras = (r.customAnswers || [])
+        .map((c) => `${c.label}: ${c.value}`)
+        .join(' | ');
+      return [
+        r.registeredAt || '',
+        r.eventTitle || '',
+        r.fullName || '',
+        r.age || '',
+        r.plantel || '',
+        r.audience || '',
+        r.level || '',
+        r.gradeGroup || '',
+        r.mjsGroup || '',
+        r.phone || '',
+        r.email || '',
+        r.emergencyContact || '',
+        r.emergencyPhone || '',
+        r.medicalNotes || '',
+        r.shirtSize || '',
+        r.attended ? 'Sí' : 'No',
+        r.permissionSigned ? 'Sí' : 'No',
+        r.paid ? 'Sí' : 'No',
+        extras,
+      ]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(',');
+    });
+    const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inscripciones-pastoral-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    if (onToast) onToast('Lista exportada a CSV para Excel');
+  };
+
+  const handlePrintList = () => {
+    if (!onPrintAttendanceList || filteredRegistrations.length === 0) return;
+    const selectedEv = distinctEvents.find((e) => e.id === eventFilter);
+    const filterParts = [];
+    if (plantelFilter !== 'Todos') filterParts.push(`Plantel: ${plantelFilter}`);
+    if (levelFilter !== 'Todos') filterParts.push(`Nivel: ${levelFilter}`);
+    if (mjsFilter !== 'Todos') filterParts.push(`MJS: ${mjsFilter}`);
+
+    onPrintAttendanceList({
+      title: selectedEv ? selectedEv.title : 'Lista Consolidada de Inscripciones',
+      date: selectedEv?.date || '',
+      plantel: selectedEv?.plantel || (plantelFilter === 'Todos' ? 'Todos los planteles' : plantelFilter),
+      registrations: filteredRegistrations,
+      trackPermission: showPermissionCol,
+      trackPayment: showPaymentCol,
+      filterNote: filterParts.join(' · '),
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Encabezado */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <span className="text-xs font-extrabold uppercase tracking-wider text-pastoral">
+            Registro de Participantes y Pase de Lista
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+            Centro de Inscripciones
+          </h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Administra inscritos por evento, controla cupos, pasa lista en vivo desde tu celular y
+            exporta listas para imprimir o Excel.
+          </p>
+        </div>
+
+        {onCreateCustomRegistration && (
+          <button
+            type="button"
+            onClick={() => setNewOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2.5 text-xs sm:text-sm font-extrabold shadow-sm self-start"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nueva Inscripción Libre</span>
+          </button>
+        )}
+      </div>
+
+      {/* Eventos con inscripción configurada */}
+      {configuredEvents.length > 0 && (
+        <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-card space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-emerald-600" />
+              <h2 className="text-sm font-black text-pastoral-deep">
+                Eventos con Registro Configurado ({configuredEvents.length})
+              </h2>
+            </div>
+            <span className="text-xs font-semibold text-slate-400">
+              Haz clic en un evento para filtrar su lista
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {configuredEvents.map((ev) => {
+              const cfg =
+                eventRegistrationConfigs[ev.id] ||
+                (ev.linkedQuickEventId ? eventRegistrationConfigs[ev.linkedQuickEventId] : null);
+              const count = scopedRegistrations.filter(
+                (r) =>
+                  r.eventId === ev.id ||
+                  (ev.linkedQuickEventId && r.eventId === ev.linkedQuickEventId)
+              ).length;
+              const cap = Number(cfg?.maxCapacity || 0);
+              const isSelected = eventFilter === ev.id;
+              return (
+                <div
+                  key={ev.id}
+                  className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                    isSelected
+                      ? 'bg-pastoral/5 border-pastoral shadow-sm'
+                      : 'bg-slate-50 border-slate-200 hover:border-pastoral/40'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setEventFilter(isSelected ? 'Todos' : ev.id)}
+                    className="text-left min-w-0"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                        }`}
+                      >
+                        {ev.plantel || 'General'}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          cfg?.enabled
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {cfg?.enabled ? 'Abierta' : 'Cerrada'}
+                      </span>
+                      <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 text-[10px] font-extrabold">
+                        {cap > 0 ? `${count} / ${cap}` : `${count} inscritos`}
+                      </span>
+                    </div>
+                    <div className="text-sm font-extrabold text-slate-900 truncate mt-1.5">
+                      {ev.title}
+                    </div>
+                    {ev.date && (
+                      <div className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                        {ev.date}
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70">
+                    {onOpenRegistration && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRegistration(ev)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold"
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Configurar / QR</span>
+                      </button>
+                    )}
+                    {canManageAll && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTargetEvent({ ...ev, count });
+                          setConfirmPassword('');
+                          setDeleteError('');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 text-[11px] font-bold transition-colors"
+                        title="Eliminar configuración y todos los inscritos de este evento (requiere contraseña)"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Eliminar</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-3xl bg-white border border-slate-200 p-5 shadow-card">
+          <div className="text-xs font-bold text-slate-400 uppercase">Inscritos (filtro actual)</div>
+          <div className="text-3xl font-black text-pastoral mt-1">
+            {filteredRegistrations.length}
+          </div>
+        </div>
+        <div className="rounded-3xl bg-white border border-slate-200 p-5 shadow-card">
+          <div className="text-xs font-bold text-slate-400 uppercase">Asistencia confirmada</div>
+          <div className="text-3xl font-black text-emerald-600 mt-1 flex items-baseline gap-2">
+            <span>{attendedCount}</span>
+            <span className="text-xs font-bold text-slate-400">
+              (
+              {filteredRegistrations.length > 0
+                ? Math.round((attendedCount / filteredRegistrations.length) * 100)
+                : 0}
+              %)
+            </span>
+          </div>
+        </div>
+        <div className="rounded-3xl bg-white border border-slate-200 p-5 shadow-card">
+          <div className="text-xs font-bold text-slate-400 uppercase">Eventos con inscritos</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{distinctEvents.length}</div>
+        </div>
+      </div>
+
+      {/* Filtros y acciones */}
+      <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nombre, grupo, teléfono o asociación..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white pl-9 pr-3 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={loadRegistrations}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 text-xs font-bold"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Actualizar</span>
+            </button>
+            {onPrintAttendanceList && (
+              <button
+                type="button"
+                onClick={handlePrintList}
+                disabled={filteredRegistrations.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white disabled:opacity-40 px-3.5 py-2 text-xs font-extrabold transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Lista PDF</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={filteredRegistrations.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-40 text-white px-3.5 py-2 text-xs font-extrabold shadow-sm"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={eventFilter}
+            onChange={(e) => setEventFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 max-w-xs"
+          >
+            <option value="Todos">Evento: Todos</option>
+            {distinctEvents.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.title}
+              </option>
+            ))}
+          </select>
+
+          {!restrictedPlantel && (
+            <select
+              value={plantelFilter}
+              onChange={(e) => setPlantelFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+            >
+              <option value="Todos">Plantel: Todos</option>
+              {[...PLANTELES, 'TSJB (Templo San Juan Bosco)'].map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={levelFilter}
+            onChange={(e) => setLevelFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+          >
+            <option value="Todos">Nivel: Todos</option>
+            {REGISTRATION_LEVEL_OPTIONS.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {lvl}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={mjsFilter}
+            onChange={(e) => setMjsFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+          >
+            <option value="Todos">MJS: Todas</option>
+            {REGISTRATION_MJS_OPTIONS.map((grp) => (
+              <option key={grp} value={grp}>
+                {grp}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Lista de inscritos y pase de lista en vivo */}
+      {filteredRegistrations.length === 0 ? (
+        <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center space-y-2">
+          <ClipboardList className="h-10 w-10 text-slate-300 mx-auto" />
+          <h3 className="font-extrabold text-slate-800">Sin inscripciones registradas aún</h3>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+            Abre cualquier evento en <strong>Calendarios</strong> o <strong>Carta Descriptiva</strong>{' '}
+            y pulsa <strong>Inscripción</strong> para activar el formulario, generar su QR y recibir
+            registros aquí en tiempo real.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filteredRegistrations.map((reg, idx) => (
+            <div
+              key={reg.id}
+              className={`rounded-2xl bg-white border p-4 shadow-card transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                reg.attended ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200'
+              }`}
+            >
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-black text-slate-400">#{idx + 1}</span>
+                  <span className="text-sm font-black text-slate-900">{reg.fullName}</span>
+                  {reg.age && (
+                    <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-[10px] font-bold">
+                      {reg.age} años
+                    </span>
+                  )}
+                  {reg.plantel && (
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        PLANTEL_BADGE_STYLES[reg.plantel] || PLANTEL_BADGE_STYLES.General
+                      }`}
+                    >
+                      {reg.plantel}
+                    </span>
+                  )}
+                  {reg.audience && (
+                    <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-bold">
+                      {reg.audience}
+                    </span>
+                  )}
+                  {reg.mjsGroup && reg.mjsGroup !== 'No participa' && (
+                    <span className="rounded-full bg-indigo-100 text-indigo-800 px-2 py-0.5 text-[10px] font-extrabold">
+                      MJS: {reg.mjsGroup}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                  {eventFilter === 'Todos' && (
+                    <span className="font-bold text-pastoral">{reg.eventTitle}</span>
+                  )}
+                  {(reg.level || reg.gradeGroup) && (
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3.5 w-3.5 text-slate-400" />
+                      {[reg.level, reg.gradeGroup].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                  {reg.phone && (
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="h-3.5 w-3.5 text-slate-400" />
+                      {reg.phone}
+                    </span>
+                  )}
+                  {reg.shirtSize && (
+                    <span className="font-semibold text-slate-500">Talla {reg.shirtSize}</span>
+                  )}
+                </div>
+
+                {(reg.emergencyPhone || reg.medicalNotes || (reg.customAnswers || []).length > 0) && (
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
+                    {reg.emergencyPhone && (
+                      <span className="rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-2 py-0.5 font-semibold">
+                        Emergencia: {reg.emergencyContact ? `${reg.emergencyContact} · ` : ''}
+                        {reg.emergencyPhone}
+                      </span>
+                    )}
+                    {reg.medicalNotes && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 px-2 py-0.5 font-bold">
+                        <AlertTriangle className="h-3 w-3" />
+                        {reg.medicalNotes}
+                      </span>
+                    )}
+                    {(reg.customAnswers || [])
+                      .filter((c) => c.value)
+                      .map((c) => (
+                        <span
+                          key={c.id}
+                          className="rounded-lg bg-slate-100 text-slate-700 px-2 py-0.5 font-semibold"
+                        >
+                          <strong>{c.label}:</strong> {c.value}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Controles de pase de lista en vivo */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={updatingId === `${reg.id}-attended`}
+                  onClick={() => handleToggleFlag(reg, 'attended')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold border transition-all ${
+                    reg.attended
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-500 hover:text-emerald-700'
+                  }`}
+                >
+                  {reg.attended ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : (
+                    <Circle className="h-4 w-4" />
+                  )}
+                  <span>{reg.attended ? 'Asistió' : 'Marcar asistencia'}</span>
+                </button>
+
+                {showPermissionCol && (
+                  <button
+                    type="button"
+                    disabled={updatingId === `${reg.id}-permissionSigned`}
+                    onClick={() => handleToggleFlag(reg, 'permissionSigned')}
+                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold border transition-all ${
+                      reg.permissionSigned
+                        ? 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-sky-400'
+                    }`}
+                  >
+                    <FileCheck2 className="h-3.5 w-3.5" />
+                    <span>Permiso</span>
+                  </button>
+                )}
+
+                {showPaymentCol && (
+                  <button
+                    type="button"
+                    disabled={updatingId === `${reg.id}-paid`}
+                    onClick={() => handleToggleFlag(reg, 'paid')}
+                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-bold border transition-all ${
+                      reg.paid
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-white text-slate-600 border-slate-200 hover:border-amber-400'
+                    }`}
+                  >
+                    <BadgeDollarSign className="h-3.5 w-3.5" />
+                    <span>Cuota</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteReg(reg)}
+                  className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                  title="Eliminar inscripción"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Modal para crear Inscripción Libre */}
+      <Modal
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        title="Nueva Inscripción Libre (Sin calendario)"
+        subtitle="Ideal para campañas, grupos MJS, voluntariado o registros independientes"
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleCreateCustom} className="space-y-4">
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              Nombre del registro o actividad *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={newForm.title}
+              onChange={(e) => setNewForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="Ej. Inscripción MJS Ciclo 2026–2027"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-pastoral"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Plantel
+              </label>
+              <select
+                value={newForm.plantel}
+                onChange={(e) => setNewForm((p) => ({ ...p, plantel: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+              >
+                {PLANTELES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Fecha de referencia
+              </label>
+              <input
+                type="date"
+                value={newForm.date}
+                onChange={(e) => setNewForm((p) => ({ ...p, date: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              Lugar (opcional)
+            </label>
+            <input
+              type="text"
+              value={newForm.location}
+              onChange={(e) => setNewForm((p) => ({ ...p, location: e.target.value }))}
+              placeholder="Ej. Gimnasio Glandorff / Templo San Juan Bosco"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-pastoral"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNewOpen(false)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-5 py-2 text-xs font-extrabold shadow-sm"
+            >
+              Crear y configurar QR
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal protegido con contraseña para eliminar inscripción completa de un evento */}
+      <Modal
+        open={Boolean(deleteTargetEvent)}
+        onClose={() => !deletingEvent && setDeleteTargetEvent(null)}
+        title="Eliminar Inscripción y Registros del Evento"
+        subtitle={
+          deleteTargetEvent
+            ? `${deleteTargetEvent.title} (${deleteTargetEvent.count || 0} inscrito(s))`
+            : ''
+        }
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleConfirmDeleteEventRegistration} className="space-y-4">
+          <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 space-y-1">
+            <div className="font-extrabold flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>Acción permanente</span>
+            </div>
+            <p className="leading-relaxed">
+              Se eliminará el registro de <strong>{deleteTargetEvent?.title}</strong> junto con sus{' '}
+              <strong>{deleteTargetEvent?.count || 0} persona(s) inscrita(s)</strong> en Firebase.
+              Esta acción no se puede deshacer.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              Confirma tu contraseña de Pastoral *
+            </label>
+            <div className="relative">
+              <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                required
+                autoFocus
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Tu contraseña actual"
+                className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm focus:outline-none focus:border-rose-500"
+              />
+            </div>
+          </div>
+
+          {deleteError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">
+              {deleteError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={deletingEvent}
+              onClick={() => setDeleteTargetEvent(null)}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={deletingEvent}
+              className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
+            >
+              {deletingEvent ? 'Eliminando...' : 'Confirmar eliminación'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

@@ -32,4 +32,6 @@ export const SEED_DATA = {
   evaluationTemplates: DEFAULT_EVALUATION_TEMPLATES,
   eventEvaluationConfigs: {},
   customEvaluations: [],
+  eventRegistrationConfigs: {},
+  customRegistrations: [],
 };

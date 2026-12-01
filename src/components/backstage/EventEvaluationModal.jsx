@@ -11,8 +11,15 @@ import {
   Printer,
   Users,
   Plus,
+  PauseCircle,
+  PlayCircle,
+  Lock,
+  Unlock,
+  Maximize2,
+  X,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { LogoImage } from '../common/LogoImage';
 import { EVALUATION_AUDIENCE_OPTIONS } from '../../constants/config';
 import {
   buildEvaluationLink,
@@ -103,11 +110,14 @@ export function EventEvaluationModal({
 }) {
   const [enabled, setEnabled] = useState(true);
   const [askPlantel, setAskPlantel] = useState(false);
+  const [guidedMode, setGuidedMode] = useState(false);
+  const [maxUnlockedStep, setMaxUnlockedStep] = useState(1);
   const [selectedAudiences, setSelectedAudiences] = useState(DEFAULT_EVENT_AUDIENCES);
   const [audienceTemplateMap, setAudienceTemplateMap] = useState({});
   const [customAudience, setCustomAudience] = useState('');
   const [responses, setResponses] = useState([]);
   const [loadingResp, setLoadingResp] = useState(false);
+  const [projectorOpen, setProjectorOpen] = useState(false);
 
   useEffect(() => {
     if (!open || !event) return;
@@ -115,6 +125,8 @@ export function EventEvaluationModal({
     setAskPlantel(
       typeof config?.askPlantel === 'boolean' ? config.askPlantel : isInterPlantelEvent(event)
     );
+    setGuidedMode(Boolean(config?.guidedMode));
+    setMaxUnlockedStep(Math.max(1, Number(config?.maxUnlockedStep || 1)));
     const isPepsalOrCustom =
       event.source === 'custom-eval' || /pepsal|cep/i.test(event.title || '');
     const initialAudiences =
@@ -158,6 +170,15 @@ export function EventEvaluationModal({
     return (valid.reduce((s, n) => s + n, 0) / valid.length).toFixed(1);
   }, [responses]);
 
+  const sectionedTemplate = useMemo(() => {
+    const usedIds = new Set(Object.values(audienceTemplateMap || {}).filter(Boolean));
+    return (
+      templates.find(
+        (t) => usedIds.has(t.id) && Array.isArray(t.sections) && t.sections.length > 1
+      ) || null
+    );
+  }, [audienceTemplateMap, templates]);
+
   if (!open || !event) return null;
 
   const toggleAudience = (aud) => {
@@ -194,26 +215,50 @@ export function EventEvaluationModal({
     new Set([...EVALUATION_AUDIENCE_OPTIONS, ...selectedAudiences])
   );
 
-  const handleSave = () => {
-    const finalAudiences = selectedAudiences.length
-      ? selectedAudiences
-      : ['Alumno'];
+  const buildConfigPayload = (overrides = {}) => {
+    const finalAudiences = selectedAudiences.length ? selectedAudiences : ['Alumno'];
     const finalMap = {};
     finalAudiences.forEach((aud) => {
       finalMap[aud] =
-        audienceTemplateMap[aud] || getSuggestedTemplateId(aud, templates) || templates[0]?.id || '';
+        audienceTemplateMap[aud] ||
+        getSuggestedTemplateId(aud, templates, event.title) ||
+        templates[0]?.id ||
+        '';
     });
     const uniqueTemplateIds = Array.from(new Set(Object.values(finalMap).filter(Boolean)));
-
-    onSaveConfig(event.id, {
+    return {
       enabled,
       askPlantel,
+      guidedMode,
+      maxUnlockedStep,
       audiences: finalAudiences,
       audienceTemplateMap: finalMap,
       templateIds: uniqueTemplateIds.length
         ? uniqueTemplateIds
         : [templates[0]?.id].filter(Boolean),
-    });
+      ...overrides,
+    };
+  };
+
+  const handleLiveGuidedChange = (nextGuided, nextStep) => {
+    setGuidedMode(nextGuided);
+    setMaxUnlockedStep(nextStep);
+    onSaveConfig(
+      event.id,
+      buildConfigPayload({ guidedMode: nextGuided, maxUnlockedStep: nextStep })
+    );
+    if (onToast) {
+      if (!nextGuided) {
+        onToast('Avance libre activado: todos pueden completar todas las dimensiones');
+      } else {
+        const secName = sectionedTemplate?.sections?.[nextStep - 1]?.title || `Paso ${nextStep}`;
+        onToast(`En vivo: habilitado hasta ${secName}`);
+      }
+    }
+  };
+
+  const handleSave = () => {
+    onSaveConfig(event.id, buildConfigPayload());
     if (onToast) {
       onToast(
         enabled
@@ -400,6 +445,105 @@ export function EventEvaluationModal({
             </div>
           </label>
 
+          {/* Control de avance en vivo por dimensiones (Modo Reunión Guiada) */}
+          {sectionedTemplate && (
+            <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  {guidedMode ? (
+                    <PauseCircle className="h-5 w-5 text-indigo-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <PlayCircle className="h-5 w-5 text-slate-500 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <div className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                      Control de avance en vivo (Pausa entre dimensiones)
+                    </div>
+                    <p className="text-[11px] text-indigo-900/80">
+                      {guidedMode
+                        ? 'Los participantes solo pueden avanzar hasta la dimensión que desbloquees aquí. Se actualiza al instante en sus celulares.'
+                        : 'Actívalo si en tu reunión quieren pausar para reflexionar antes de pasar a la siguiente dimensión.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLiveGuidedChange(!guidedMode, maxUnlockedStep)}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition-colors shrink-0 ${
+                    guidedMode
+                      ? 'bg-indigo-700 hover:bg-indigo-800 text-white shadow-sm'
+                      : 'bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300'
+                  }`}
+                >
+                  {guidedMode ? 'Modo Guiado: ACTIVO' : 'Activar Modo Guiado'}
+                </button>
+              </div>
+
+              {guidedMode && (
+                <div className="space-y-2 pt-2 border-t border-indigo-200/80">
+                  <div className="text-[11px] font-extrabold text-indigo-900">
+                    Haz clic en la dimensión hasta la cual pueden avanzar ahora:
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {sectionedTemplate.sections.map((sec, idx) => {
+                      const stepNum = idx + 1;
+                      const unlocked = stepNum <= maxUnlockedStep;
+                      const isCurrentLimit = stepNum === maxUnlockedStep;
+                      return (
+                        <button
+                          key={sec.id || stepNum}
+                          type="button"
+                          onClick={() => handleLiveGuidedChange(true, stepNum)}
+                          className={`text-left rounded-xl border px-3 py-2 text-xs font-bold transition-all flex items-center justify-between gap-2 ${
+                            isCurrentLimit
+                              ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
+                              : unlocked
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {stepNum}. {sec.title}
+                          </span>
+                          {unlocked ? (
+                            <Unlock className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <Lock className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-semibold text-indigo-800">
+                      Habilitado hasta paso {maxUnlockedStep} de {sectionedTemplate.sections.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {maxUnlockedStep < sectionedTemplate.sections.length && (
+                        <button
+                          type="button"
+                          onClick={() => handleLiveGuidedChange(true, maxUnlockedStep + 1)}
+                          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-extrabold shadow-sm"
+                        >
+                          Desbloquear siguiente →
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleLiveGuidedChange(false, sectionedTemplate.sections.length)
+                        }
+                        className="rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-3 py-1.5 text-[11px] font-bold"
+                      >
+                        Liberar todo
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-end pt-1">
             <button
               type="button"
@@ -459,6 +603,15 @@ export function EventEvaluationModal({
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>Probar</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={() => setProjectorOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-pastoral-deep hover:bg-amber-50 font-black text-xs px-3.5 py-2 shadow-sm"
+                  title="Proyectar el código QR en pantalla completa para que todos escaneen en vivo"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Proyectar QR</span>
+                </button>
                 {onPrintQrPoster && (
                   <button
                     type="button"
@@ -576,6 +729,88 @@ export function EventEvaluationModal({
           </div>
         </div>
       </div>
+
+      {/* Modo Proyector a Pantalla Completa para escaneo en vivo */}
+      {projectorOpen && (
+        <div className="fixed inset-0 z-[100] bg-gradient-to-br from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-3 bg-white rounded-full px-4 py-2 shadow-md">
+              <LogoImage type="esfer" className="h-8 w-auto" />
+              <span className="h-5 w-px bg-slate-200" />
+              <LogoImage type="pastoral" className="h-8 w-auto" />
+            </div>
+            <button
+              type="button"
+              onClick={() => setProjectorOpen(false)}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/25 px-4 py-2 text-sm font-extrabold text-white transition-colors"
+            >
+              <X className="h-4 w-4" />
+              <span>Cerrar proyector</span>
+            </button>
+          </div>
+
+          <div className="my-auto py-6 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-14 max-w-6xl mx-auto w-full">
+            <div className="bg-white p-6 rounded-[32px] shadow-2xl border-4 border-pastoral-gold shrink-0">
+              <img
+                src={buildQrImageUrl(universalUrl, 420)}
+                alt="Código QR en pantalla completa"
+                className="h-64 w-64 sm:h-80 sm:w-80 lg:h-96 lg:w-96 object-contain"
+              />
+            </div>
+
+            <div className="text-center lg:text-left space-y-4 max-w-xl">
+              <span className="inline-block rounded-full bg-pastoral-gold text-pastoral-deep px-4 py-1 text-xs font-black uppercase tracking-widest">
+                Escanea con tu celular · Sin iniciar sesión
+              </span>
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black leading-tight">
+                {event.title}
+              </h2>
+              <p className="text-sm sm:text-base text-blue-100">
+                Plantel {event.plantel || 'General'}
+                {event.date ? ` · ${event.date}` : ''}
+              </p>
+
+              {guidedMode && sectionedTemplate && (
+                <div className="rounded-2xl bg-white/10 border border-white/20 p-4 space-y-2.5 text-left">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-pastoral-gold">
+                    Reunión guiada en vivo · Paso {maxUnlockedStep} de{' '}
+                    {sectionedTemplate.sections.length}
+                  </div>
+                  <div className="text-base sm:text-lg font-black text-white">
+                    {sectionedTemplate.sections[maxUnlockedStep - 1]?.title}
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {maxUnlockedStep < sectionedTemplate.sections.length && (
+                      <button
+                        type="button"
+                        onClick={() => handleLiveGuidedChange(true, maxUnlockedStep + 1)}
+                        className="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2 text-xs font-black shadow-md"
+                      >
+                        Desbloquear siguiente dimensión →
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleLiveGuidedChange(false, sectionedTemplate.sections.length)
+                      }
+                      className="rounded-xl bg-white/15 hover:bg-white/25 text-white px-3.5 py-2 text-xs font-bold"
+                    >
+                      Liberar todas
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="text-xs text-blue-200/80 break-all pt-1">{universalUrl}</div>
+            </div>
+          </div>
+
+          <div className="text-center text-xs font-bold text-blue-200/80">
+            Departamento de Pastoral · ESFER Salesianos Chihuahua
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

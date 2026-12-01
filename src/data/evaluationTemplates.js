@@ -1,7 +1,7 @@
 // Catálogo oficial de 8 Plantillas de Evaluación Pastoral (Motor v2)
 // Cada pregunta incluye su criterio interno (ESA / PEPSAL), visible solo para Pastoral en editor, gráficas y reportes.
 
-export const EVALUATION_TEMPLATES_VERSION = 12;
+export const EVALUATION_TEMPLATES_VERSION = 16;
 
 const ALL_SCHOOL_LEVELS = [
   'Preescolar',
@@ -18,11 +18,58 @@ export const DEFAULT_EVALUATION_TEMPLATES = [
     id: 'tpl-pepsal-2627',
     name: 'Evaluación Integral PEPSAL 2026–2027',
     audienceLabel: 'Comunidad Educativa Pastoral (CEP)',
-    pepsalTag: 'PEPSAL Completo (4 Dimensiones)',
+    pepsalTag: 'PEPSAL Completo (Dimensión 0 + 4 Dimensiones)',
     esaTag: 'ESA Integral',
     askLevel: true,
+    askMjsGroupForAudiences: ['Alumno'],
+    levelOptions: ALL_SCHOOL_LEVELS,
     scaleMax: 4,
     sections: [
+      {
+        id: 'sec-cep',
+        title: 'Dimensión 0: Comunidad Educativo-Pastoral',
+        objective:
+          'Consolidar la vivencia del Carisma Salesiano en la CEP a través del estudio y la práctica del Sistema Preventivo y los Valores Salesianos con la finalidad de crear una convivencia sana y una cultura de colaboración que contribuya a la formación integral de nuestros NNAJ.',
+        questions: [
+          {
+            id: 'pepsal-cep-1',
+            text: 'Ofreciendo al menos una experiencia formativa en salesianidad enfocada en el Sistema Preventivo dirigida a docentes, a personal administrativo y padres de familia.',
+            criteria: 'PEPSAL: Dimensión 0 (CEP) · Intervención 1',
+            type: 'maturity',
+            required: true,
+          },
+          {
+            id: 'pepsal-cep-2',
+            text: 'Ofreciendo la lectura del tratado del Sistema Preventivo dirigido a todo el personal y padres de familia.',
+            criteria: 'PEPSAL: Dimensión 0 (CEP) · Intervención 2',
+            type: 'maturity',
+            required: true,
+          },
+          {
+            id: 'pepsal-cep-3',
+            text: 'Cualificando la propuesta formativa para personal docente de cada semana con cápsulas de salesianidad.',
+            criteria: 'PEPSAL: Dimensión 0 (CEP) · Intervención 3',
+            type: 'maturity',
+            required: true,
+          },
+          {
+            id: 'pepsal-cep-4',
+            text: 'Asegurando el estudio y reflexión del RRI de los órganos unipersonales y pluripersonales de animación y gestión del Colegio Salesiano y verificarlo a través de un ejercicio de comprensión.',
+            criteria: 'PEPSAL: Dimensión 0 (CEP) · Intervención 4',
+            type: 'maturity',
+            required: true,
+          },
+          {
+            id: 'pepsal-cep-retos',
+            text: 'Desde tu experiencia en la Dimensión 0 (Comunidad Educativo-Pastoral): ¿cuál fue el principal reto u obstáculo que identificaste y qué propones mejorar para el próximo ciclo?',
+            criteria: 'PEPSAL: Dimensión 0 (CEP) · Retos y Mejora Continua',
+            type: 'text',
+            required: true,
+            placeholder:
+              'Ej. Fortalecer la lectura del Sistema Preventivo y la socialización del RRI con todo el personal y familias...',
+          },
+        ],
+      },
       {
         id: 'sec-fe',
         title: 'Dimensión 1: Educación en la Fe',
@@ -201,14 +248,14 @@ export const DEFAULT_EVALUATION_TEMPLATES = [
         questions: [
           {
             id: 'pepsal-voc-1',
-            text: 'Formar y acompañar a coordinadores, auxiliares y asesores para impartir estas asignaturas.',
+            text: 'Formar y acompañar a coordinadores, auxiliares y asesores para impartir estas asignaturas (Tutoría y Formando Corazones).',
             criteria: 'PEPSAL: Vocacional · Intervención 1',
             type: 'maturity',
             required: true,
           },
           {
             id: 'pepsal-voc-2',
-            text: 'Garantizar su impartición semanal, considerando los días inhábiles.',
+            text: 'Garantizar la impartición semanal de las clases de Tutoría y Formando Corazones, considerando los días inhábiles.',
             criteria: 'PEPSAL: Vocacional · Intervención 2',
             type: 'maturity',
             required: true,

@@ -6,6 +6,7 @@ import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
 import { NOTION_CALENDAR_2026_2027 } from './data/notionCalendar2026';
 import { ToastContainer } from './components/common/ToastContainer';
+import { AppUpdateBanner } from './components/common/AppUpdateBanner';
 import { PublicHeader } from './components/layout/PublicHeader';
 import { PublicMobileNav } from './components/layout/PublicMobileNav';
 import { BackstageShell } from './components/layout/BackstageShell';
@@ -71,6 +72,7 @@ function parseRegistrationHash() {
 
 export default function App() {
   const [db, setDb] = useState(() => storageService.getAllData());
+  const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [evalRoute, setEvalRoute] = useState(() => parseEvaluationHash());
   const [regRoute, setRegRoute] = useState(() => parseRegistrationHash());
   const [mode, setMode] = useState(() => {
@@ -124,7 +126,11 @@ export default function App() {
 
     const unsubRemote = storageService.subscribeRemote((remoteDb) => {
       setDb(remoteDb);
+      setRemoteLoaded(true);
     });
+    const remoteFallbackTimer = setTimeout(() => {
+      setRemoteLoaded(true);
+    }, 4500);
 
     const handleHashChange = () => {
       const parsedEval = parseEvaluationHash();
@@ -142,6 +148,7 @@ export default function App() {
     return () => {
       unsubAuth();
       unsubRemote();
+      clearTimeout(remoteFallbackTimer);
       window.removeEventListener('hashchange', handleHashChange);
     };
   }, []);
@@ -684,21 +691,32 @@ export default function App() {
 
       {/* Interfaz principal oculta durante @media print */}
       <div className="no-print min-h-screen">
-        {mode === 'evaluate' && evalRoute && (
-          <PublicEvaluationView
-            event={
-              [...allUnifiedEvents, ...(db.customEvaluations || [])].find(
-                (e) => e.id === evalRoute.eventId || e.linkedQuickEventId === evalRoute.eventId
-              ) || null
-            }
-            config={(db.eventEvaluationConfigs || {})[evalRoute.eventId]}
-            templates={db.evaluationTemplates || []}
-            preselectedTemplateId={evalRoute.templateId}
-            preselectedAudience={evalRoute.audience}
-            currentUser={currentUser}
-            onAuthenticatedUser={(user) => setCurrentUser(user)}
-          />
-        )}
+        <AppUpdateBanner />
+        {mode === 'evaluate' && evalRoute && (() => {
+          const resolvedEvent =
+            [...allUnifiedEvents, ...(db.customEvaluations || [])].find(
+              (e) => e.id === evalRoute.eventId || e.linkedQuickEventId === evalRoute.eventId
+            ) || null;
+          const evalConfigs = db.eventEvaluationConfigs || {};
+          const resolvedConfig =
+            evalConfigs[evalRoute.eventId] ||
+            (resolvedEvent?.id ? evalConfigs[resolvedEvent.id] : null) ||
+            (resolvedEvent?.linkedQuickEventId
+              ? evalConfigs[resolvedEvent.linkedQuickEventId]
+              : null);
+          return (
+            <PublicEvaluationView
+              event={resolvedEvent}
+              config={resolvedConfig}
+              templates={db.evaluationTemplates || []}
+              preselectedTemplateId={evalRoute.templateId}
+              preselectedAudience={evalRoute.audience}
+              currentUser={currentUser}
+              onAuthenticatedUser={(user) => setCurrentUser(user)}
+              syncing={!remoteLoaded}
+            />
+          );
+        })()}
 
         {mode === 'register' && regRoute && (
           <PublicRegistrationView

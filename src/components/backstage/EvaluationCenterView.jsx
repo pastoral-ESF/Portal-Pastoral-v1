@@ -17,10 +17,12 @@ import {
   AlertTriangle,
   QrCode,
   Sparkles,
+  Presentation,
 } from 'lucide-react';
 import { evaluationService } from '../../services/evaluationService';
 import { authService } from '../../services/authService';
 import { Modal } from '../common/Modal';
+import { EvaluationPresentationModal } from './EvaluationPresentationModal';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 
 const MATURITY_SHORT_LABELS = {
@@ -163,6 +165,9 @@ export function EvaluationCenterView({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  // Estado del modal de Presentación en Pantalla Completa (pregunta por pregunta)
+  const [presentationOpen, setPresentationOpen] = useState(false);
 
   // Estado del modal para crear Evaluación Institucional / Libre (sin calendario)
   const [newInstOpen, setNewInstOpen] = useState(false);
@@ -461,6 +466,7 @@ export function EvaluationCenterView({
             eventTitle: r.eventTitle,
             plantel: r.plantel,
             audience: r.audienceLabel,
+            sectionTitle: a.sectionTitle || '',
             question: a.questionText,
             comment: a.value,
             date: r.submittedAt ? new Date(r.submittedAt).toLocaleDateString('es-MX') : '',
@@ -743,12 +749,12 @@ export function EvaluationCenterView({
 
           {/* Filtros y acciones */}
           <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 w-full sm:w-auto min-w-0">
               {!restrictedPlantel && (
                 <select
                   value={plantelFilter}
                   onChange={(e) => setPlantelFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 max-w-full"
                 >
                   <option value="Todos">Plantel: Todos</option>
                   {[...PLANTELES, 'TSJB (Templo San Juan Bosco)'].map((p) => (
@@ -762,7 +768,7 @@ export function EvaluationCenterView({
               <select
                 value={eventFilter}
                 onChange={(e) => setEventFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 max-w-xs"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 max-w-full sm:max-w-xs"
               >
                 <option value="Todos">Evento: Todos</option>
                 {distinctEvents.map((ev) => (
@@ -775,7 +781,7 @@ export function EvaluationCenterView({
               <select
                 value={audienceFilter}
                 onChange={(e) => setAudienceFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 max-w-full"
               >
                 <option value="Todos">Destinatario: Todos</option>
                 {distinctAudiences.map((aud) => (
@@ -786,7 +792,7 @@ export function EvaluationCenterView({
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={loadResponses}
@@ -795,6 +801,16 @@ export function EvaluationCenterView({
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 <span>Actualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPresentationOpen(true)}
+                disabled={filteredResponses.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white px-3.5 py-2 text-xs font-extrabold shadow-sm transition-colors"
+                title="Presentar resultados en pantalla completa, pregunta por pregunta"
+              >
+                <Presentation className="h-3.5 w-3.5" />
+                <span>Presentar</span>
               </button>
               {onPrintReport && (
                 <button
@@ -864,7 +880,19 @@ export function EvaluationCenterView({
                         <Star className="h-4 w-4 fill-pastoral-gold text-pastoral-gold" />
                         {ev.avg}/{ev.scaleMax || 5}
                       </span>
-                      {onPrintReport && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEventFilter(ev.eventId);
+                          setPresentationOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-extrabold shadow-sm transition-colors"
+                        title="Presentar resultados de este evento en pantalla completa, pregunta por pregunta"
+                      >
+                        <Presentation className="h-3.5 w-3.5" />
+                        <span>Presentar</span>
+                      </button>
+              {onPrintReport && (
                         <button
                           type="button"
                           onClick={() => handlePrintEventReport(ev)}
@@ -1048,6 +1076,32 @@ export function EvaluationCenterView({
                                 </div>
                               );
                             })}
+                            {q.type === 'maturity' && (
+                              <div className="flex items-center gap-2 text-[11px] pt-1 mt-1 border-t border-slate-200/70">
+                                <span className="w-28 font-bold text-slate-500 shrink-0 truncate">
+                                  No sé / No me enteré
+                                </span>
+                                <div className="flex-1 h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-slate-400"
+                                    style={{
+                                      width: `${
+                                        q.total + q.naCount > 0
+                                          ? Math.round((q.naCount / (q.total + q.naCount)) * 100)
+                                          : 0
+                                      }%`,
+                                    }}
+                                  />
+                                </div>
+                                <span className="w-16 text-right font-semibold text-slate-500 shrink-0">
+                                  {q.naCount} (
+                                  {q.total + q.naCount > 0
+                                    ? Math.round((q.naCount / (q.total + q.naCount)) * 100)
+                                    : 0}
+                                  %)
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}
@@ -1584,6 +1638,54 @@ export function EvaluationCenterView({
           </form>
         )}
       </Modal>
+
+      {/* Modo Presentación de Resultados pregunta por pregunta */}
+      <EvaluationPresentationModal
+        open={presentationOpen}
+        onClose={() => setPresentationOpen(false)}
+        title={
+          eventFilter !== 'Todos'
+            ? distinctEvents.find((e) => e.id === eventFilter)?.title || 'Resultados de Evaluación'
+            : eventBreakdown.length === 1
+            ? eventBreakdown[0].title
+            : 'Resultados Consolidados de Evaluaciones Pastorales'
+        }
+        subtitle={[
+          plantelFilter === 'Todos' ? 'Todos los planteles' : `Plantel ${plantelFilter}`,
+          audienceFilter === 'Todos' ? 'Todos los perfiles' : `Perfil: ${audienceFilter}`,
+        ].join(' · ')}
+        totalResponses={filteredResponses.length}
+        globalAvg={globalAvg}
+        scaleMax={globalScaleMax}
+        audiences={
+          eventBreakdown.length === 1
+            ? eventBreakdown[0].audiences
+            : Array.from(
+                filteredResponses
+                  .reduce((map, r) => {
+                    const lbl = r.audienceLabel || r.templateName || 'General';
+                    if (!map.has(lbl))
+                      map.set(lbl, { label: lbl, count: 0, ratings: [], scales: [] });
+                    const item = map.get(lbl);
+                    item.count += 1;
+                    item.scales.push(Number(r.scaleMax || 5));
+                    if (Number(r.averageRating) > 0) item.ratings.push(Number(r.averageRating));
+                    return map;
+                  }, new Map())
+                  .values()
+              ).map((a) => ({
+                label: a.label,
+                count: a.count,
+                scaleMax: a.scales.every((s) => s === 4) ? 4 : 5,
+                avg: a.ratings.length
+                  ? (a.ratings.reduce((s, n) => s + n, 0) / a.ratings.length).toFixed(1)
+                  : '—',
+              }))
+        }
+        questionStats={questionStats}
+        openComments={openComments}
+        templates={templates}
+      />
     </div>
   );
 }

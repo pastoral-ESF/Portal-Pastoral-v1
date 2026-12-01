@@ -12,8 +12,11 @@ import {
   Plus,
   Trash2,
   ClipboardList,
+  Maximize2,
+  X,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { LogoImage } from '../common/LogoImage';
 import { buildQrImageUrl } from '../../services/evaluationService';
 import {
   registrationService,
@@ -67,6 +70,7 @@ export function EventRegistrationModal({
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(false);
+  const [projectorOpen, setProjectorOpen] = useState(false);
 
   useEffect(() => {
     if (!open || !event) return;
@@ -494,6 +498,15 @@ export function EventRegistrationModal({
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>Probar</span>
                 </a>
+                <button
+                  type="button"
+                  onClick={() => setProjectorOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 font-black text-xs px-3.5 py-2 shadow-sm"
+                  title="Proyectar el código QR en pantalla completa para que todos escaneen en vivo"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  <span>Proyectar QR</span>
+                </button>
                 {onPrintQrPoster && (
                   <button
                     type="button"
@@ -552,6 +565,56 @@ export function EventRegistrationModal({
           )}
         </div>
       </div>
+
+      {/* Modo Proyector a Pantalla Completa para inscripciones en vivo */}
+      {projectorOpen && (
+        <div className="fixed inset-0 z-[100] bg-gradient-to-br from-emerald-900 via-teal-800 to-pastoral-deep text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-3 bg-white rounded-full px-4 py-2 shadow-md">
+              <LogoImage type="esfer" className="h-8 w-auto" />
+              <span className="h-5 w-px bg-slate-200" />
+              <LogoImage type="pastoral" className="h-8 w-auto" />
+            </div>
+            <button
+              type="button"
+              onClick={() => setProjectorOpen(false)}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/25 px-4 py-2 text-sm font-extrabold text-white transition-colors"
+            >
+              <X className="h-4 w-4" />
+              <span>Cerrar proyector</span>
+            </button>
+          </div>
+
+          <div className="my-auto py-6 flex flex-col lg:flex-row items-center justify-center gap-8 lg:gap-14 max-w-6xl mx-auto w-full">
+            <div className="bg-white p-6 rounded-[32px] shadow-2xl border-4 border-emerald-300 shrink-0">
+              <img
+                src={buildQrImageUrl(shareUrl, 420)}
+                alt="Código QR de inscripción en pantalla completa"
+                className="h-64 w-64 sm:h-80 sm:w-80 lg:h-96 lg:w-96 object-contain"
+              />
+            </div>
+
+            <div className="text-center lg:text-left space-y-4 max-w-xl">
+              <span className="inline-block rounded-full bg-emerald-300 text-emerald-950 px-4 py-1 text-xs font-black uppercase tracking-widest">
+                ¡Regístrate y participa! · Sin iniciar sesión
+              </span>
+              <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black leading-tight">
+                {event.title}
+              </h2>
+              <p className="text-sm sm:text-base text-emerald-100">
+                Plantel {event.plantel || 'General'}
+                {event.date ? ` · ${event.date}` : ''}
+                {capNum > 0 ? ` · Cupo: ${capNum} lugares` : ''}
+              </p>
+              <div className="text-xs text-emerald-200/80 break-all pt-1">{shareUrl}</div>
+            </div>
+          </div>
+
+          <div className="text-center text-xs font-bold text-emerald-200/80">
+            Departamento de Pastoral · ESFER Salesianos Chihuahua
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

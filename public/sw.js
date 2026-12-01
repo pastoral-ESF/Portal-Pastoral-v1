@@ -19,8 +19,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  // No interceptar llamadas a Firebase / APIs externas
+  // No interceptar llamadas a Firebase / APIs externas ni la comprobación de versión
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') return;
 
   // Para navegaciones HTML, siempre pedir versión fresca al servidor
   if (event.request.mode === 'navigate') {

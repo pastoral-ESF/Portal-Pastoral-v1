@@ -205,8 +205,8 @@ export function PepsalView({
           </span>
         </div>
 
-        {/* Selector de las 4 Dimensiones */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Selector de las 5 Dimensiones (Dimensión 0 + 4 Dimensiones) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {PEPSAL_AREAS.map((dim) => {
             const count = cartas.filter((c) => c.pepsalAreaId === dim.id).length;
             const isActive = dim.id === activeDim.id;

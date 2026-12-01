@@ -96,8 +96,26 @@ export const PEPSAL_RETOS = [
   },
 ];
 
-// Las 4 Dimensiones oficiales de la CEP (Comunidad Educativa - Pastoral)
+// Las 5 Dimensiones oficiales de la CEP (Dimensión 0 + 4 Dimensiones)
 export const PEPSAL_AREAS = [
+  {
+    id: 'PEPSAL-CEP',
+    name: 'Comunidad Educativo-Pastoral (Dimensión 0)',
+    shortName: 'Comunidad Educativo-Pastoral (Dim. 0)',
+    color: '#7C3AED',
+    objective:
+      'Consolidar la vivencia del Carisma Salesiano en la CEP a través del estudio y la práctica del Sistema Preventivo y los Valores Salesianos con la finalidad de crear una convivencia sana y una cultura de colaboración que contribuya a la formación integral de nuestros NNAJ.',
+    strategies: [
+      'Estudiar y asimilar el Sistema Preventivo de Don Bosco que favorezca la identidad y vivencia del Carisma Salesiano en los miembros de la CEP.',
+      'Conocer y asimilar el RRI como una manera de cuidar las relaciones interpersonales y de favorecer los valores salesianos.',
+    ],
+    interventions: [
+      'Ofreciendo al menos una experiencia formativa en salesianidad enfocada en el Sistema Preventivo dirigida a docentes, a personal administrativo y padres de familia.',
+      'Ofreciendo la lectura del tratado del Sistema Preventivo dirigido a todo el personal y padres de familia.',
+      'Cualificando la propuesta formativa para personal docente de cada semana con cápsulas de salesianidad.',
+      'Asegurando el estudio y reflexión del RRI de los órganos unipersonales y pluripersonales de animación y gestión del Colegio Salesiano y verificarlo a través de un ejercicio de comprensión.',
+    ],
+  },
   {
     id: 'PEPSAL-FE',
     name: 'Educación en la Fe',
@@ -170,8 +188,8 @@ export const PEPSAL_AREAS = [
       'Presentar progresivamente las vocaciones de vida cristiana a los destinatarios.',
     ],
     interventions: [
-      'Formar y acompañar a coordinadores, auxiliares y asesores para impartir estas asignaturas.',
-      'Garantizar su impartición semanal, considerando los días inhábiles.',
+      'Formar y acompañar a coordinadores, auxiliares y asesores para impartir estas asignaturas (Tutoría y Formando Corazones).',
+      'Garantizar la impartición semanal de las clases de Tutoría y Formando Corazones, considerando los días inhábiles.',
       'Asegurar que cada alumno de preparatoria cuente con un proyecto de vida y una opción profesional.',
       'Crear, evaluar y actualizar el itinerario de animación vocacional de la obra.',
       'Consolidar el Comité Vocacional y su respectivo manual.',

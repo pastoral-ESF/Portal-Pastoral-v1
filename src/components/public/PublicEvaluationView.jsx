@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Star,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Layers,
+  PauseCircle,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { evaluationService } from '../../services/evaluationService';
@@ -58,6 +59,8 @@ const MATURITY_OPTIONS = [
 ];
 
 const EDUCATIONAL_LEVEL_OPTIONS = [
+  'Preescolar',
+  'Primaria',
   'Secundaria',
   'Preparatoria',
   'Universitario / Profesionista',
@@ -135,6 +138,7 @@ export function PublicEvaluationView({
   preselectedAudience = '',
   currentUser = null,
   onAuthenticatedUser,
+  syncing = false,
 }) {
   const activeTemplates = useMemo(() => {
     const ids = config?.templateIds || [];
@@ -154,8 +158,20 @@ export function PublicEvaluationView({
     return enabledAudiences.filter((aud) => !isOrganizerAudience(aud));
   }, [enabledAudiences, currentUser]);
 
+  const draftStorageKey = event?.id ? `portal_pastoral_eval_draft_${event.id}` : '';
+  const initialDraft = useMemo(() => {
+    if (!draftStorageKey || typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem(draftStorageKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, [draftStorageKey]);
+
   const [selectedAudience, setSelectedAudience] = useState(() => {
     if (preselectedAudience) return preselectedAudience;
+    if (initialDraft?.selectedAudience) return initialDraft.selectedAudience;
     if (visibleAudiences.length === 1) return visibleAudiences[0];
     return '';
   });
@@ -164,15 +180,30 @@ export function PublicEvaluationView({
     if (preselectedTemplateId && activeTemplates.some((t) => t.id === preselectedTemplateId)) {
       return preselectedTemplateId;
     }
+    if (
+      initialDraft?.selectedTemplateId &&
+      activeTemplates.some((t) => t.id === initialDraft.selectedTemplateId)
+    ) {
+      return initialDraft.selectedTemplateId;
+    }
     if (activeTemplates.length === 1) return activeTemplates[0].id;
     return '';
   });
 
-  const [answersMap, setAnswersMap] = useState({});
-  const [respondentPlantel, setRespondentPlantel] = useState('');
-  const [respondentLevel, setRespondentLevel] = useState('');
-  const [respondentMjsGroup, setRespondentMjsGroup] = useState('');
-  const [stepIndex, setStepIndex] = useState(0);
+  const [answersMap, setAnswersMap] = useState(() => initialDraft?.answersMap || {});
+  const [respondentPlantel, setRespondentPlantel] = useState(
+    () => initialDraft?.respondentPlantel || ''
+  );
+  const [respondentLevel, setRespondentLevel] = useState(
+    () => initialDraft?.respondentLevel || ''
+  );
+  const [participatesMjs, setParticipatesMjs] = useState(
+    () => initialDraft?.participatesMjs || ''
+  ); // 'Sí' | 'No' (para modo condicional en PEPSAL)
+  const [respondentMjsGroup, setRespondentMjsGroup] = useState(
+    () => initialDraft?.respondentMjsGroup || ''
+  );
+  const [stepIndex, setStepIndex] = useState(() => Number(initialDraft?.stepIndex || 0));
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [closeHint, setCloseHint] = useState(false);
@@ -199,13 +230,57 @@ export function PublicEvaluationView({
     return null;
   }, [activeTemplates, audienceTemplateMap, selectedAudience, selectedTemplateId, templates]);
 
-  const shouldAskPlantel =
-    typeof config?.askPlantel === 'boolean'
-      ? config.askPlantel
-      : !['Glandorff', 'Kennedy', 'Cordilleras'].includes(String(event?.plantel || 'General'));
+  const isSalesianoAudience = normMatch(selectedAudience, 'Salesiano');
+  const skipLevelForAudience =
+    isSalesianoAudience ||
+    normMatch(selectedAudience, 'Personal administrativo') ||
+    normMatch(selectedAudience, 'Personal de planta física');
 
-  const shouldAskLevel = Boolean(config?.askLevel || selectedTemplate?.askLevel);
-  const shouldAskMjsGroup = Boolean(config?.askMjsGroup || selectedTemplate?.askMjsGroup);
+  const shouldAskPlantel = isSalesianoAudience
+    ? false
+    : typeof config?.askPlantel === 'boolean'
+    ? config.askPlantel
+    : !['Glandorff', 'Kennedy', 'Cordilleras'].includes(String(event?.plantel || 'General'));
+
+  const shouldAskLevel = skipLevelForAudience
+    ? false
+    : Boolean(config?.askLevel || selectedTemplate?.askLevel);
+  const shouldAskMjsDirect = Boolean(config?.askMjsGroup || selectedTemplate?.askMjsGroup);
+  const shouldAskMjsConditional = Boolean(
+    !shouldAskMjsDirect &&
+      Array.isArray(selectedTemplate?.askMjsGroupForAudiences) &&
+      selectedTemplate.askMjsGroupForAudiences.some((aud) => normMatch(aud, selectedAudience))
+  );
+  const shouldAskMjsGroup = shouldAskMjsDirect || shouldAskMjsConditional;
+  const isPepsalEvaluation = useMemo(
+    () =>
+      selectedTemplate?.id === 'tpl-pepsal-2627' ||
+      activeTemplates.some((t) => t.id === 'tpl-pepsal-2627'),
+    [activeTemplates, selectedTemplate]
+  );
+
+  const plantelOptions = useMemo(() => {
+    if (
+      normMatch(selectedAudience, 'Agente de Pastoral') ||
+      normMatch(selectedAudience, 'Personal administrativo')
+    ) {
+      return [
+        'Glandorff',
+        'Kennedy',
+        'Cordilleras',
+        'TSJB (Templo San Juan Bosco)',
+        'General / Transversal',
+        'Otro / Invitado',
+      ];
+    }
+    return RESPONDENT_PLANTEL_OPTIONS;
+  }, [selectedAudience]);
+
+  useEffect(() => {
+    if (respondentPlantel && !plantelOptions.includes(respondentPlantel)) {
+      setRespondentPlantel('');
+    }
+  }, [plantelOptions, respondentPlantel]);
 
   const mjsGroupOptions = useMemo(() => {
     if (Array.isArray(selectedTemplate?.mjsGroupOptions) && selectedTemplate.mjsGroupOptions.length > 0) {
@@ -261,12 +336,22 @@ export function PublicEvaluationView({
     }
   }, [levelOptions, respondentLevel]);
 
+  const prevSelectionRef = useRef({ audience: selectedAudience, templateId: selectedTemplateId });
   useEffect(() => {
-    setRespondentMjsGroup('');
-  }, [selectedTemplateId]);
+    const prev = prevSelectionRef.current;
+    if (prev.audience !== selectedAudience || prev.templateId !== selectedTemplateId) {
+      prevSelectionRef.current = { audience: selectedAudience, templateId: selectedTemplateId };
+      setParticipatesMjs('');
+      setRespondentMjsGroup('');
+      setStepIndex(0);
+    }
+  }, [selectedTemplateId, selectedAudience]);
 
   const safeStepIndex = Math.min(stepIndex, Math.max(0, visibleSections.length - 1));
   const isWizard = visibleSections.length > 1;
+  const isGuidedMode = Boolean(config?.guidedMode && isWizard);
+  const maxUnlockedStep = Math.max(1, Number(config?.maxUnlockedStep || 1));
+  const isNextStepLocked = isGuidedMode && safeStepIndex + 1 >= maxUnlockedStep;
   const currentSection = visibleSections[safeStepIndex] || {
     id: 'sec-default',
     title: '',
@@ -274,9 +359,38 @@ export function PublicEvaluationView({
     questions: [],
   };
 
+  // Autoguardado local del progreso durante pausas de reflexión
   useEffect(() => {
-    setStepIndex(0);
-  }, [selectedAudience, selectedTemplateId]);
+    if (!draftStorageKey || submitted || typeof window === 'undefined') return;
+    try {
+      window.sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          selectedAudience,
+          selectedTemplateId,
+          respondentPlantel,
+          respondentLevel,
+          participatesMjs,
+          respondentMjsGroup,
+          answersMap,
+          stepIndex: safeStepIndex,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    draftStorageKey,
+    submitted,
+    selectedAudience,
+    selectedTemplateId,
+    respondentPlantel,
+    respondentLevel,
+    participatesMjs,
+    respondentMjsGroup,
+    answersMap,
+    safeStepIndex,
+  ]);
 
   useEffect(() => {
     if (stepIndex > Math.max(0, visibleSections.length - 1)) {
@@ -310,6 +424,26 @@ export function PublicEvaluationView({
     selectedTemplateId,
     templates,
   ]);
+
+  // Mientras se sincroniza Firestore en el primer acceso desde un celular nuevo
+  if (syncing && (!event || !config?.enabled || activeTemplates.length === 0)) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-3xl bg-white border border-slate-200 p-8 shadow-soft text-center space-y-4">
+          <div className="inline-flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-full px-4 py-2">
+            <LogoImage type="esfer" className="h-7 w-auto" />
+            <span className="h-4 w-px bg-slate-200" />
+            <LogoImage type="pastoral" className="h-7 w-auto" />
+          </div>
+          <div className="h-10 w-10 rounded-full border-4 border-pastoral/20 border-t-pastoral animate-spin mx-auto" />
+          <h1 className="text-lg font-black text-slate-900">Cargando evaluación...</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
+            Un momento por favor, estamos conectando con el Portal Pastoral.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Evento no encontrado o evaluación no habilitada
   if (!event || !config?.enabled || activeTemplates.length === 0) {
@@ -509,7 +643,16 @@ export function PublicEvaluationView({
         setError('Por favor selecciona tu nivel educativo.');
         return;
       }
-      if (shouldAskMjsGroup && !respondentMjsGroup) {
+      if (shouldAskMjsConditional) {
+        if (!participatesMjs) {
+          setError('Por favor indica si participas en el MJS.');
+          return;
+        }
+        if (participatesMjs === 'Sí' && !respondentMjsGroup) {
+          setError('Por favor selecciona de qué asociación del MJS participas.');
+          return;
+        }
+      } else if (shouldAskMjsDirect && !respondentMjsGroup) {
         setError('Por favor selecciona de qué asociación del MJS participas.');
         return;
       }
@@ -540,7 +683,16 @@ export function PublicEvaluationView({
       return;
     }
 
-    if (shouldAskMjsGroup && !respondentMjsGroup) {
+    if (shouldAskMjsConditional) {
+      if (!participatesMjs) {
+        setError('Por favor indica si participas en el MJS.');
+        return;
+      }
+      if (participatesMjs === 'Sí' && !respondentMjsGroup) {
+        setError('Por favor selecciona de qué asociación del MJS participas.');
+        return;
+      }
+    } else if (shouldAskMjsDirect && !respondentMjsGroup) {
       setError('Por favor selecciona de qué asociación del MJS participas.');
       return;
     }
@@ -585,11 +737,19 @@ export function PublicEvaluationView({
         eventTitle: event.title,
         eventDate: event.date || '',
         plantel: event.plantel || 'General',
-        respondentPlantel: shouldAskPlantel
+        respondentPlantel: isSalesianoAudience
+          ? 'General'
+          : shouldAskPlantel
           ? respondentPlantel
           : event.plantel || 'General',
-        ...(shouldAskLevel ? { respondentLevel } : {}),
-        ...(shouldAskMjsGroup ? { respondentMjsGroup } : {}),
+        ...(skipLevelForAudience && (config?.askLevel || selectedTemplate?.askLevel)
+          ? { respondentLevel: 'General / Transversal' }
+          : shouldAskLevel
+          ? { respondentLevel }
+          : {}),
+        ...(shouldAskMjsDirect || (shouldAskMjsConditional && participatesMjs === 'Sí')
+          ? { respondentMjsGroup }
+          : {}),
         scaleMax: selectedTemplate.scaleMax || 5,
         category: event.category || 'Pastoral',
         esaDimensionId: event.esaDimensionId || '',
@@ -601,6 +761,13 @@ export function PublicEvaluationView({
         averageRating,
       });
 
+      if (draftStorageKey && typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.removeItem(draftStorageKey);
+        } catch {
+          // ignore
+        }
+      }
       setSubmitted(true);
     } catch (err) {
       console.error(err);
@@ -654,7 +821,7 @@ export function PublicEvaluationView({
                 <Users className="h-5 w-5" />
               </div>
               <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                ¿Cómo participaste en este evento?
+                {isPepsalEvaluation ? 'Elige tu perfil' : '¿Cómo participaste en este evento?'}
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
                 Selecciona tu perfil para iniciar la evaluación.
@@ -780,31 +947,14 @@ export function PublicEvaluationView({
                 </div>
               )}
 
-              {/* Encabezado de sección / dimensión */}
-              {(currentSection.title || currentSection.objective) && (
-                <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1">
-                  {currentSection.title && (
-                    <div className="flex items-center gap-2 text-sm sm:text-base font-black text-pastoral-deep">
-                      <Layers className="h-4 w-4 text-pastoral shrink-0" />
-                      <span>{currentSection.title}</span>
-                    </div>
-                  )}
-                  {currentSection.objective && (
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {currentSection.objective}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Preguntas de contexto (Plantel y Nivel Educativo) en el primer paso */}
+              {/* Preguntas de contexto (Plantel, Nivel Educativo y Asociación MJS) ANTES del objetivo de la sección */}
               {(!isWizard || safeStepIndex === 0) && shouldAskPlantel && (
                 <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-2.5">
                   <label className="block text-sm font-extrabold text-pastoral-deep">
                     ¿De qué plantel participas? <span className="text-rose-500">*</span>
                   </label>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {RESPONDENT_PLANTEL_OPTIONS.map((p) => (
+                    {plantelOptions.map((p) => (
                       <button
                         key={p}
                         type="button"
@@ -861,29 +1011,83 @@ export function PublicEvaluationView({
               )}
 
               {(!isWizard || safeStepIndex === 0) && shouldAskMjsGroup && (
-                <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-2.5">
-                  <label className="block text-sm font-extrabold text-pastoral-deep">
-                    ¿De qué asociación del MJS participas? <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {mjsGroupOptions.map((grp) => (
-                      <button
-                        key={grp}
-                        type="button"
-                        onClick={() => {
-                          setRespondentMjsGroup(grp);
-                          setError('');
-                        }}
-                        className={`rounded-xl border py-2.5 px-2.5 text-xs font-extrabold transition-all ${
-                          respondentMjsGroup === grp
-                            ? 'bg-pastoral text-white border-pastoral shadow-sm'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-pastoral/50'
-                        }`}
-                      >
-                        {grp}
-                      </button>
-                    ))}
-                  </div>
+                <div className="rounded-2xl bg-pastoral/5 border border-pastoral/15 p-4 space-y-3">
+                  {shouldAskMjsConditional && (
+                    <div className="space-y-2">
+                      <label className="block text-sm font-extrabold text-pastoral-deep">
+                        ¿Participas en el MJS? <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {['Sí', 'No'].map((opt) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              setParticipatesMjs(opt);
+                              if (opt === 'No') setRespondentMjsGroup('');
+                              setError('');
+                            }}
+                            className={`rounded-xl border py-2.5 text-sm font-extrabold transition-all ${
+                              participatesMjs === opt
+                                ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-pastoral/50'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {(shouldAskMjsDirect || participatesMjs === 'Sí') && (
+                    <div
+                      className={`space-y-2.5 ${
+                        shouldAskMjsConditional ? 'pt-2 border-t border-pastoral/15' : ''
+                      }`}
+                    >
+                      <label className="block text-sm font-extrabold text-pastoral-deep">
+                        ¿De qué asociación del MJS participas?{' '}
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {mjsGroupOptions.map((grp) => (
+                          <button
+                            key={grp}
+                            type="button"
+                            onClick={() => {
+                              setRespondentMjsGroup(grp);
+                              setError('');
+                            }}
+                            className={`rounded-xl border py-2.5 px-2.5 text-xs font-extrabold transition-all ${
+                              respondentMjsGroup === grp
+                                ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-pastoral/50'
+                            }`}
+                          >
+                            {grp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Encabezado de sección / dimensión inmediatamente arriba de sus intervenciones */}
+              {(currentSection.title || currentSection.objective) && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-1">
+                  {currentSection.title && (
+                    <div className="flex items-center gap-2 text-sm sm:text-base font-black text-pastoral-deep">
+                      <Layers className="h-4 w-4 text-pastoral shrink-0" />
+                      <span>{currentSection.title}</span>
+                    </div>
+                  )}
+                  {currentSection.objective && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      {currentSection.objective}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1039,37 +1243,72 @@ export function PublicEvaluationView({
             )}
 
             {isWizard ? (
-              <div className="flex items-center gap-3 pt-1">
-                {safeStepIndex > 0 && (
-                  <button
-                    type="button"
-                    onClick={handlePrevStep}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-extrabold text-sm px-5 py-3.5 transition-colors"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                    <span>Anterior</span>
-                  </button>
+              <div className="space-y-3 pt-1">
+                {isNextStepLocked && safeStepIndex < visibleSections.length - 1 && (
+                  <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3.5 flex items-start gap-3 text-indigo-950">
+                    <PauseCircle className="h-5 w-5 text-indigo-600 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="text-xs sm:text-sm font-black">
+                        Pausa de reflexión grupal activa
+                      </div>
+                      <p className="text-xs text-indigo-800 leading-relaxed">
+                        Tus respuestas de esta dimensión se guardan automáticamente. En cuanto el
+                        moderador habilite{' '}
+                        <strong>
+                          {visibleSections[safeStepIndex + 1]?.title || 'la siguiente dimensión'}
+                        </strong>
+                        , el botón <strong>Siguiente</strong> se activará solo aquí.
+                      </p>
+                    </div>
+                  </div>
                 )}
 
-                {safeStepIndex < visibleSections.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={handleNextStep}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-black text-sm py-3.5 shadow-md transition-all"
-                  >
-                    <span>Siguiente</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-60 text-white font-black text-sm py-3.5 shadow-md transition-all"
-                  >
-                    <Send className="h-4 w-4" />
-                    <span>{submitting ? 'Enviando evaluación...' : 'Enviar mi Evaluación'}</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-3">
+                  {safeStepIndex > 0 && (
+                    <button
+                      type="button"
+                      onClick={handlePrevStep}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-extrabold text-sm px-5 py-3.5 transition-colors"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                      <span>Anterior</span>
+                    </button>
+                  )}
+
+                  {safeStepIndex < visibleSections.length - 1 ? (
+                    <button
+                      type="button"
+                      disabled={isNextStepLocked}
+                      onClick={handleNextStep}
+                      className={`flex-1 inline-flex items-center justify-center gap-2 rounded-2xl font-black text-sm py-3.5 transition-all ${
+                        isNextStepLocked
+                          ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                          : 'bg-pastoral hover:bg-pastoral-deep text-white shadow-md'
+                      }`}
+                    >
+                      {isNextStepLocked ? (
+                        <>
+                          <Lock className="h-4 w-4" />
+                          <span>Esperando al moderador...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Siguiente</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-60 text-white font-black text-sm py-3.5 shadow-md transition-all"
+                    >
+                      <Send className="h-4 w-4" />
+                      <span>{submitting ? 'Enviando evaluación...' : 'Enviar mi Evaluación'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <button

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Megaphone,
   Inbox,
@@ -13,9 +13,20 @@ import {
   Upload,
   AlertTriangle,
   ShieldCheck,
+  CloudUpload,
+  Link2,
+  ExternalLink,
+  Save,
+  Eye,
+  EyeOff,
+  Mail,
+  BellRing,
 } from 'lucide-react';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { evaluationService } from '../../services/evaluationService';
+import { registrationService } from '../../services/registrationService';
+import { marcoFormativoService } from '../../services/marcoFormativoService';
+import { automationService } from '../../services/automationService';
 
 const BLANK_NOTICE = {
   title: '',
@@ -25,12 +36,157 @@ const BLANK_NOTICE = {
   pinned: false,
 };
 
+const DIRECTORY_PLANTELES = [
+  'Glandorff',
+  'Kennedy',
+  'Cordilleras (Preescolar / Primaria)',
+  'Cordilleras (Secundaria / Prepa)',
+  'General',
+];
+
+const PLANTEL_DIRECTORY_GROUPS = [
+  {
+    groupTitle: 'Coordinación Técnica',
+    roles: [
+      { key: 'coordTecnica', label: 'Coordinación Técnica' },
+      { key: 'coordTecnicaAux1', label: 'Auxiliar 1 (Coord. Técnica)' },
+      { key: 'coordTecnicaAux2', label: 'Auxiliar 2 (Coord. Técnica)' },
+    ],
+  },
+  {
+    groupTitle: 'Coordinación de Idiomas',
+    roles: [
+      { key: 'coordIdiomas', label: 'Coordinación de Idiomas' },
+      { key: 'coordIdiomasAux', label: 'Auxiliar (Coord. de Idiomas)' },
+    ],
+  },
+  {
+    groupTitle: 'Coordinación de Actividades Deportivas',
+    roles: [
+      { key: 'coordDeportes', label: 'Coordinación de Actividades Deportivas' },
+      { key: 'coordDeportesAux', label: 'Auxiliar (Actividades Deportivas)' },
+    ],
+  },
+  {
+    groupTitle: 'Coordinación de Comunicación Social',
+    roles: [
+      { key: 'coordComunicacion', label: 'Coordinación de Comunicación Social' },
+      { key: 'coordComunicacionAux', label: 'Auxiliar (Comunicación Social)' },
+    ],
+  },
+  {
+    groupTitle: 'Psicopedagógico, Administración y Estudios',
+    roles: [
+      { key: 'psicopedagogico', label: 'Psicopedagógico' },
+      { key: 'adminGeneral', label: 'Administración General' },
+      { key: 'coordEstudiosDisciplina', label: 'Coordinación de Estudios y Disciplina' },
+    ],
+  },
+];
+
+function createEmptyPlantelDirectory() {
+  const dir = {};
+  DIRECTORY_PLANTELES.forEach((pl) => {
+    dir[pl] = { otros: '' };
+    PLANTEL_DIRECTORY_GROUPS.forEach((g) => {
+      g.roles.forEach((r) => {
+        dir[pl][r.key] = { name: '', email: '' };
+      });
+    });
+  });
+  return dir;
+}
+
+function mergePlantelDirectory(savedDir, legacyEmailsMap) {
+  const base = createEmptyPlantelDirectory();
+  DIRECTORY_PLANTELES.forEach((pl) => {
+    const src =
+      savedDir?.[pl] ||
+      (pl === 'Cordilleras (Preescolar / Primaria)' && !savedDir?.[pl] && savedDir?.Cordilleras
+        ? savedDir.Cordilleras
+        : null);
+    if (src && typeof src === 'object') {
+      base[pl].otros = typeof src.otros === 'string' ? src.otros : '';
+      PLANTEL_DIRECTORY_GROUPS.forEach((g) => {
+        g.roles.forEach((r) => {
+          if (src[r.key]) {
+            base[pl][r.key] = {
+              name: src[r.key].name || '',
+              email: src[r.key].email || '',
+            };
+          }
+        });
+      });
+    } else if (legacyEmailsMap?.[pl]) {
+      base[pl].otros = String(legacyEmailsMap[pl] || '');
+    } else if (pl === 'Cordilleras (Preescolar / Primaria)' && legacyEmailsMap?.Cordilleras) {
+      base[pl].otros = String(legacyEmailsMap.Cordilleras || '');
+    }
+  });
+  return base;
+}
+
+function compilePlantelEmailsFromDirectory(dir) {
+  const result = {};
+  const extractList = (plObj) => {
+    const entries = [];
+    const seen = new Set();
+    const pushEmail = (raw) => {
+      String(raw || '')
+        .split(/[,;\n]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.includes('@'))
+        .forEach((em) => {
+          const low = em.toLowerCase();
+          if (!seen.has(low)) {
+            seen.add(low);
+            entries.push(em);
+          }
+        });
+    };
+    PLANTEL_DIRECTORY_GROUPS.forEach((g) => {
+      g.roles.forEach((r) => {
+        pushEmail(plObj?.[r.key]?.email);
+      });
+    });
+    pushEmail(plObj?.otros);
+    return entries;
+  };
+
+  DIRECTORY_PLANTELES.forEach((pl) => {
+    result[pl] = extractList(dir?.[pl] || {}).join(', ');
+  });
+
+  // Combinar ambas secciones bajo la clave "Cordilleras" para envío general del plantel
+  const cordPre = extractList(dir?.['Cordilleras (Preescolar / Primaria)'] || {});
+  const cordSec = extractList(dir?.['Cordilleras (Secundaria / Prepa)'] || {});
+  const mergedSeen = new Set();
+  const mergedCord = [];
+  [...cordPre, ...cordSec].forEach((em) => {
+    const low = em.toLowerCase();
+    if (!mergedSeen.has(low)) {
+      mergedSeen.add(low);
+      mergedCord.push(em);
+    }
+  });
+  result.Cordilleras = mergedCord.join(', ');
+
+  return result;
+}
+
+function countPlantelConfiguredEmails(dir, plantel) {
+  const compiled = compilePlantelEmailsFromDirectory(dir)[plantel] || '';
+  return compiled ? compiled.split(',').filter((s) => s.trim()).length : 0;
+}
+
 export function AdminPanelView({
   notices,
   messages,
   restrictedPlantel,
   isFullAdmin = false,
   fullDb = null,
+  portalSettings = null,
+  onSavePortalSettings,
   onAddNotice,
   onDeleteNotice,
   onToggleNoticePin,
@@ -49,6 +205,231 @@ export function AdminPanelView({
   const [pendingBackup, setPendingBackup] = useState(null);
   const [backupError, setBackupError] = useState('');
   const fileInputRef = useRef(null);
+
+  // Configuración de Respaldo Automático en Google Drive (Apps Script)
+  const [driveUrl, setDriveUrl] = useState(() => portalSettings?.googleAutomationUrl || '');
+  const [driveSecret, setDriveSecret] = useState(
+    () => portalSettings?.googleAutomationSecret || 'ESFER-Pastoral-2026'
+  );
+  const [autoBackupOnApprove, setAutoBackupOnApprove] = useState(
+    () => portalSettings?.autoBackupCartaOnApprove !== false
+  );
+  const [autoEmailOnApprove, setAutoEmailOnApprove] = useState(
+    () => Boolean(portalSettings?.autoEmailCartaOnApprove)
+  );
+  const [autoEmailRegConfirm, setAutoEmailRegConfirm] = useState(
+    () => portalSettings?.autoEmailRegistrationConfirm !== false
+  );
+  const [reminderTeamEmails, setReminderTeamEmails] = useState(
+    () => portalSettings?.reminderTeamEmails || ''
+  );
+  const [plantelDirectory, setPlantelDirectory] = useState(() =>
+    mergePlantelDirectory(
+      portalSettings?.plantelDirectory,
+      portalSettings?.plantelNotificationEmails
+    )
+  );
+  const [selectedDirPlantel, setSelectedDirPlantel] = useState('Glandorff');
+  const [plantaFisicaEmails, setPlantaFisicaEmails] = useState(
+    () =>
+      portalSettings?.plantaFisicaEmails || {
+        Glandorff: '',
+        Kennedy: '',
+        Cordilleras: '',
+        General: '',
+      }
+  );
+  const [showSecret, setShowSecret] = useState(false);
+  const [testingDrive, setTestingDrive] = useState(false);
+  const [backingUpDrive, setBackingUpDrive] = useState(false);
+  const [testingReminder, setTestingReminder] = useState(''); // '' | 'weekly' | 'upcoming'
+  const [driveStatus, setDriveStatus] = useState(null); // { ok, message, url }
+
+  useEffect(() => {
+    if (portalSettings?.googleAutomationUrl) {
+      setDriveUrl(portalSettings.googleAutomationUrl);
+    }
+    if (portalSettings?.googleAutomationSecret) {
+      setDriveSecret(portalSettings.googleAutomationSecret);
+    }
+    if (typeof portalSettings?.autoBackupCartaOnApprove === 'boolean') {
+      setAutoBackupOnApprove(portalSettings.autoBackupCartaOnApprove);
+    }
+    if (typeof portalSettings?.autoEmailCartaOnApprove === 'boolean') {
+      setAutoEmailOnApprove(portalSettings.autoEmailCartaOnApprove);
+    }
+    if (typeof portalSettings?.autoEmailRegistrationConfirm === 'boolean') {
+      setAutoEmailRegConfirm(portalSettings.autoEmailRegistrationConfirm);
+    }
+    if (typeof portalSettings?.reminderTeamEmails === 'string') {
+      setReminderTeamEmails(portalSettings.reminderTeamEmails);
+    }
+    if (portalSettings?.plantelDirectory || portalSettings?.plantelNotificationEmails) {
+      setPlantelDirectory(
+        mergePlantelDirectory(
+          portalSettings?.plantelDirectory,
+          portalSettings?.plantelNotificationEmails
+        )
+      );
+    }
+    if (portalSettings?.plantaFisicaEmails) {
+      setPlantaFisicaEmails((prev) => ({
+        ...prev,
+        ...portalSettings.plantaFisicaEmails,
+      }));
+    }
+  }, [portalSettings]);
+
+  const updateDirectorySlot = (plantel, roleKey, field, value) => {
+    setPlantelDirectory((prev) => ({
+      ...prev,
+      [plantel]: {
+        ...(prev[plantel] || {}),
+        [roleKey]: {
+          ...(prev[plantel]?.[roleKey] || { name: '', email: '' }),
+          [field]: value,
+        },
+      },
+    }));
+  };
+
+  const updateDirectoryOtros = (plantel, value) => {
+    setPlantelDirectory((prev) => ({
+      ...prev,
+      [plantel]: {
+        ...(prev[plantel] || {}),
+        otros: value,
+      },
+    }));
+  };
+
+  const buildDriveConfig = () => ({
+    googleAutomationUrl: driveUrl.trim(),
+    googleAutomationSecret: driveSecret.trim(),
+    autoBackupCartaOnApprove: autoBackupOnApprove,
+    autoEmailCartaOnApprove: autoEmailOnApprove,
+    autoEmailRegistrationConfirm: autoEmailRegConfirm,
+    reminderTeamEmails: reminderTeamEmails.trim(),
+    plantelDirectory,
+    plantelNotificationEmails: compilePlantelEmailsFromDirectory(plantelDirectory),
+    plantaFisicaEmails,
+  });
+
+  const handleTestReminder = async (kind) => {
+    setTestingReminder(kind);
+    setDriveStatus(null);
+    try {
+      const cfg = buildDriveConfig();
+      if (onSavePortalSettings) {
+        onSavePortalSettings({ ...(portalSettings || {}), ...cfg });
+      }
+      const res =
+        kind === 'weekly'
+          ? await automationService.testWeeklyDigest(cfg, cfg.reminderTeamEmails)
+          : kind === 'monthly'
+          ? await automationService.testMonthlySummary(cfg, cfg.reminderTeamEmails)
+          : await automationService.testUpcomingReminders(cfg, cfg.reminderTeamEmails);
+      setDriveStatus({
+        ok: true,
+        message: res.message || 'Correo de prueba enviado correctamente.',
+        url: '',
+      });
+      if (onToast) onToast('Correo de prueba enviado', 'success');
+    } catch (err) {
+      setDriveStatus({
+        ok: false,
+        message: err?.message || 'No se pudo enviar el correo de prueba.',
+        url: '',
+      });
+      if (onToast) onToast('Error al enviar correo de prueba', 'error');
+    } finally {
+      setTestingReminder('');
+    }
+  };
+
+  const handleSaveDriveConfig = () => {
+    if (!onSavePortalSettings) return;
+    onSavePortalSettings({
+      ...(portalSettings || {}),
+      ...buildDriveConfig(),
+    });
+    if (onToast) onToast('Configuración de respaldo en Google Drive guardada');
+  };
+
+  const handleTestDriveConnection = async () => {
+    setTestingDrive(true);
+    setDriveStatus(null);
+    try {
+      const cfg = buildDriveConfig();
+      if (onSavePortalSettings && cfg.googleAutomationUrl && cfg.googleAutomationSecret) {
+        onSavePortalSettings({ ...(portalSettings || {}), ...cfg });
+      }
+      const res = await automationService.ping(cfg);
+      setDriveStatus({
+        ok: true,
+        message: `Conectado correctamente a la carpeta "${res.folderName}"`,
+        url: res.folderUrl || '',
+      });
+      if (onToast) onToast('Conexión exitosa con Google Drive', 'success');
+    } catch (err) {
+      setDriveStatus({
+        ok: false,
+        message: err?.message || 'No se pudo conectar con Google Apps Script.',
+        url: '',
+      });
+      if (onToast) onToast('Error al conectar con Google Drive', 'error');
+    } finally {
+      setTestingDrive(false);
+    }
+  };
+
+  const handleBackupFullDbToDrive = async () => {
+    if (!fullDb) return;
+    setBackingUpDrive(true);
+    setDriveStatus(null);
+    try {
+      const cfg = buildDriveConfig();
+      const [evaluations, registrations, marcoFormativo] = await Promise.all([
+        evaluationService.listAllResponses().catch(() => []),
+        registrationService.listAllRegistrations().catch(() => []),
+        marcoFormativoService.listAllResponses().catch(() => []),
+      ]);
+
+      const payload = {
+        format: 'portal-pastoral-esfer-backup',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        db: fullDb,
+        evaluations,
+        registrations,
+        marcoFormativo,
+      };
+
+      const res = await automationService.backupFullDb(cfg, payload);
+      setDriveStatus({
+        ok: true,
+        message: `Respaldo guardado en Google Drive: ${res.fileName}`,
+        url: res.fileUrl || res.folderUrl || '',
+      });
+      if (onSavePortalSettings) {
+        onSavePortalSettings({
+          ...(portalSettings || {}),
+          ...cfg,
+          lastDriveBackupAt: new Date().toISOString(),
+        });
+      }
+      if (onToast) onToast('Respaldo completo guardado en Google Drive', 'success');
+    } catch (err) {
+      setDriveStatus({
+        ok: false,
+        message: err?.message || 'No se pudo subir el respaldo a Google Drive.',
+        url: '',
+      });
+      if (onToast) onToast('Error al respaldar en Google Drive', 'error');
+    } finally {
+      setBackingUpDrive(false);
+    }
+  };
 
   const handleExportBackup = async () => {
     if (!fullDb) return;
@@ -487,6 +868,453 @@ export function AdminPanelView({
               para migrar a una cuenta institucional de Firebase.
             </div>
           </div>
+
+          {/* Tarjeta principal: Respaldo Automático en Google Drive */}
+          <section className="rounded-3xl bg-white border border-indigo-200 p-6 shadow-card space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-11 w-11 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                  <CloudUpload className="h-6 w-6" />
+                </div>
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                    Google Drive · Apps Script
+                  </span>
+                  <h2 className="text-lg font-black text-slate-900 mt-1">
+                    Respaldo Automático en Google Drive
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
+                    Conecta tu Web App de Google Apps Script (<code>pastoral@esfersalesianos.edu.mx</code>)
+                    para archivar automáticamente los PDFs de Cartas Descriptivas + Planta Física por
+                    plantel y subir respaldos completos de la base de datos a tu Drive en 1 clic.
+                  </p>
+                </div>
+              </div>
+              {portalSettings?.lastDriveBackupAt && (
+                <span className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-1.5 text-[11px] font-bold">
+                  Último respaldo:{' '}
+                  {new Date(portalSettings.lastDriveBackupAt).toLocaleString('es-MX', {
+                    dateStyle: 'short',
+                    timeStyle: 'short',
+                  })}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  URL de la Aplicación Web (termina en /exec)
+                </label>
+                <div className="relative">
+                  <Link2 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="url"
+                    value={driveUrl}
+                    onChange={(e) => setDriveUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Clave secreta (SECRET_KEY)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showSecret ? 'text' : 'password'}
+                    value={driveSecret}
+                    onChange={(e) => setDriveSecret(e.target.value)}
+                    placeholder="ESFER-Pastoral-2026"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-9 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    title={showSecret ? 'Ocultar clave' : 'Mostrar clave'}
+                  >
+                    {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <label className="flex items-start gap-3 rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoBackupOnApprove}
+                onChange={(e) => setAutoBackupOnApprove(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pastoral focus:ring-pastoral"
+              />
+              <div>
+                <div className="text-xs sm:text-sm font-extrabold text-slate-800">
+                  Archivar automáticamente en PDF al aprobar una Carta Descriptiva
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Cada vez que se apruebe una carta, su PDF (y el de Planta Física si está activo) se
+                  guardará automáticamente en Google Drive dentro de la carpeta de su plantel.
+                </p>
+              </div>
+            </label>
+
+            {driveStatus && (
+              <div
+                className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold ${
+                  driveStatus.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                <span>{driveStatus.message}</span>
+                {driveStatus.url && (
+                  <a
+                    href={driveStatus.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-emerald-300 px-3 py-1 text-emerald-800 hover:bg-emerald-100 transition-colors"
+                  >
+                    <span>Abrir en Google Drive</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleSaveDriveConfig}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs px-4 py-2.5 transition-colors"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Guardar configuración</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleTestDriveConnection}
+                disabled={testingDrive || !driveUrl.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>{testingDrive ? 'Probando conexión...' : 'Probar conexión'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleBackupFullDbToDrive}
+                disabled={backingUpDrive || !driveUrl.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-40 text-white font-extrabold text-xs px-4 py-2.5 shadow-sm transition-colors"
+              >
+                <CloudUpload className="h-3.5 w-3.5" />
+                <span>
+                  {backingUpDrive
+                    ? 'Subiendo respaldo a Drive...'
+                    : 'Respaldar base de datos en Drive ahora'}
+                </span>
+              </button>
+            </div>
+
+            {/* Subsección 1: Recordatorios Programados por Correo (Solo Equipo de Pastoral) */}
+            <div className="pt-5 border-t border-slate-200 space-y-4">
+              <div className="flex items-start gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <BellRing className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-900">
+                    Recordatorios Programados por Correo (Solo Equipo de Pastoral)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Resumen Semanal automático (lunes ~7:30 a.m.) y Aviso 48 horas antes de cada
+                    evento (diario ~8:00 a.m., solo si hay actividades próximas). Únicamente se
+                    envían a estos correos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Correos del equipo de Pastoral (separados por coma)
+                </label>
+                <input
+                  type="text"
+                  value={reminderTeamEmails}
+                  onChange={(e) => setReminderTeamEmails(e.target.value)}
+                  placeholder="pastoral@esfersalesianos.edu.mx, agente1@esfersalesianos.edu.mx"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSaveDriveConfig}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs px-4 py-2.5 transition-colors"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Guardar correos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTestReminder('weekly')}
+                  disabled={Boolean(testingReminder) || !driveUrl.trim() || !reminderTeamEmails.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>
+                    {testingReminder === 'weekly'
+                      ? 'Enviando Resumen...'
+                      : 'Probar Resumen Semanal'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTestReminder('upcoming')}
+                  disabled={Boolean(testingReminder) || !driveUrl.trim() || !reminderTeamEmails.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+                >
+                  <BellRing className="h-3.5 w-3.5" />
+                  <span>
+                    {testingReminder === 'upcoming'
+                      ? 'Enviando Aviso 48 h...'
+                      : 'Probar Recordatorio 48 h'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTestReminder('monthly')}
+                  disabled={Boolean(testingReminder) || !driveUrl.trim() || !reminderTeamEmails.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  <span>
+                    {testingReminder === 'monthly'
+                      ? 'Enviando Corte Mensual...'
+                      : 'Probar Corte Mensual'}
+                  </span>
+                </button>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoEmailRegConfirm}
+                  onChange={(e) => setAutoEmailRegConfirm(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <div>
+                  <div className="text-xs sm:text-sm font-extrabold text-slate-800">
+                    Enviar correo de confirmación automático al inscribirse a un evento
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Cuando un participante capture su correo electrónico en cualquier formulario de
+                    Inscripciones, recibirá automáticamente su confirmación con fecha, lugar e
+                    indicaciones desde <code>pastoral@esfersalesianos.edu.mx</code>.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {/* Subsección 2: Envío Automático de Cartas Descriptivas y Planta Física */}
+            <div className="pt-5 border-t border-slate-200 space-y-4">
+              <div className="flex items-start gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                  <Mail className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-900">
+                    Envío Automático de Cartas Descriptivas y Planta Física
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Estos correos reciben únicamente las Cartas Descriptivas y solicitudes de
+                    mobiliario (no reciben recordatorios semanales ni avisos de 48 h).
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-extrabold text-slate-700 uppercase">
+                    Directorio por Puesto y Plantel (Cartas Descriptivas)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DIRECTORY_PLANTELES.map((pl) => {
+                      const count = countPlantelConfiguredEmails(plantelDirectory, pl);
+                      const active = selectedDirPlantel === pl;
+                      return (
+                        <button
+                          key={pl}
+                          type="button"
+                          onClick={() => setSelectedDirPlantel(pl)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-all ${
+                            active
+                              ? 'bg-pastoral border-pastoral text-white shadow-sm'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-pastoral/40'
+                          }`}
+                        >
+                          <span>{pl}</span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.2 text-[10px] font-black ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : count > 0
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-slate-50/80 border border-slate-200 p-4 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                    <span className="text-xs font-black text-pastoral-deep uppercase tracking-wide">
+                      Plantel {selectedDirPlantel} · Puestos con copia de Carta Descriptiva
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      {countPlantelConfiguredEmails(plantelDirectory, selectedDirPlantel)} correo(s)
+                      activo(s)
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {PLANTEL_DIRECTORY_GROUPS.map((group) => (
+                      <div
+                        key={group.groupTitle}
+                        className="rounded-2xl bg-white border border-slate-200/90 p-3.5 space-y-2.5"
+                      >
+                        <div className="text-[11px] font-black uppercase tracking-wider text-indigo-800 border-b border-slate-100 pb-1.5">
+                          {group.groupTitle}
+                        </div>
+                        <div className="space-y-2">
+                          {group.roles.map((roleItem) => {
+                            const slot = plantelDirectory[selectedDirPlantel]?.[roleItem.key] || {
+                              name: '',
+                              email: '',
+                            };
+                            return (
+                              <div key={roleItem.key} className="space-y-1">
+                                <label className="block text-[11px] font-bold text-slate-600">
+                                  {roleItem.label}
+                                </label>
+                                <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={slot.name}
+                                    onChange={(e) =>
+                                      updateDirectorySlot(
+                                        selectedDirPlantel,
+                                        roleItem.key,
+                                        'name',
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="Nombre (opcional)"
+                                    className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/20 focus:border-pastoral focus:bg-white"
+                                  />
+                                  <input
+                                    type="email"
+                                    value={slot.email}
+                                    onChange={(e) =>
+                                      updateDirectorySlot(
+                                        selectedDirPlantel,
+                                        roleItem.key,
+                                        'email',
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="correo@esfersalesianos.edu.mx"
+                                    className="sm:col-span-3 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/20 focus:border-pastoral focus:bg-white"
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Espacio opcional para otros correos adicionales del plantel */}
+                  <div className="space-y-1 pt-1">
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      Otros correos adicionales en {selectedDirPlantel} (opcional, separados por coma)
+                    </label>
+                    <input
+                      type="text"
+                      value={plantelDirectory[selectedDirPlantel]?.otros || ''}
+                      onChange={(e) => updateDirectoryOtros(selectedDirPlantel, e.target.value)}
+                      placeholder="direccion@esfersalesianos.edu.mx, ..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/20 focus:border-pastoral"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-emerald-800 uppercase">
+                  Correos de Planta Física por Plantel (reciben solo solicitudes de mobiliario)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {['Glandorff', 'Kennedy', 'Cordilleras', 'General'].map((pl) => (
+                    <div key={`pf-${pl}`} className="space-y-1">
+                      <label className="block text-[11px] font-bold text-emerald-700">
+                        Planta Física · {pl}
+                      </label>
+                      <input
+                        type="text"
+                        value={plantaFisicaEmails[pl] || ''}
+                        onChange={(e) =>
+                          setPlantaFisicaEmails((prev) => ({
+                            ...prev,
+                            [pl]: e.target.value,
+                          }))
+                        }
+                        placeholder="plantafisica@esfersalesianos.edu.mx"
+                        className="w-full rounded-xl border border-emerald-200 bg-emerald-50/40 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-400/30 focus:border-emerald-500 focus:bg-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoEmailOnApprove}
+                  onChange={(e) => setAutoEmailOnApprove(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pastoral focus:ring-pastoral"
+                />
+                <div>
+                  <div className="text-xs sm:text-sm font-extrabold text-slate-800">
+                    Enviar correo automáticamente con PDF al aprobar una Carta Descriptiva
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Al pulsar <strong>Aprobar Carta</strong>, se enviará automáticamente el PDF a los
+                    correos configurados de ese plantel (y el PDF de Planta Física al encargado de
+                    Planta Física si la actividad requiere mobiliario).
+                  </p>
+                </div>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSaveDriveConfig}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs px-4 py-2.5 shadow-sm transition-colors"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Guardar configuración de Cartas y Planta Física</span>
+                </button>
+              </div>
+            </div>
+          </section>
 
           <div className="grid md:grid-cols-2 gap-6">
             {/* Tarjeta 1: Exportar */}

@@ -4,6 +4,7 @@ import {
   CheckSquare,
   FileText,
   BookMarked,
+  BookOpen,
   CalendarDays,
   UserPlus,
   BarChart3,
@@ -16,6 +17,8 @@ import {
   ChevronDown,
   Settings2,
   History,
+  Sparkles,
+  Users,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -75,6 +78,18 @@ export const BACKSTAGE_TABS = [
     roles: [...PASTORAL_TEAM, ROLES.ANIMADOR],
   },
   {
+    id: 'marco-formativo',
+    label: 'Marco Formativo',
+    icon: BookOpen,
+    roles: PASTORAL_TEAM,
+  },
+  {
+    id: 'gestion-mjs',
+    label: 'Gestión MJS',
+    icon: Users,
+    roles: [ROLES.COORDINADOR],
+  },
+  {
     id: 'admin',
     label: 'Avisos y Buzón',
     icon: ShieldCheck,
@@ -109,6 +124,10 @@ export function BackstageShell({
   onLogout,
   unreadInboxCount,
   pendingTasksCount = 0,
+  activeCycle = '2026-2027',
+  availableCycles = ['2026-2027', '2027-2028'],
+  onSelectCycle = null,
+  onOpenCycleWizard = null,
   onToast,
   children,
 }) {
@@ -125,7 +144,7 @@ export function BackstageShell({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const GROUPED_IDS = new Set(['pepsal', 'admin', 'editor', 'bitacora', 'perfil']);
+  const GROUPED_IDS = new Set(['pepsal', 'gestion-mjs', 'admin', 'editor', 'bitacora', 'perfil']);
   const visibleTabs = BACKSTAGE_TABS.filter((t) => t.roles.includes(role));
   const primaryTabs =
     role === ROLES.ANIMADOR
@@ -178,6 +197,23 @@ export function BackstageShell({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {onSelectCycle && role !== ROLES.ANIMADOR && (
+              <select
+                value={activeCycle}
+                onChange={(e) => onSelectCycle(e.target.value)}
+                title="Cambiar ciclo escolar visible en el Backstage"
+                className="rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-2.5 py-1.5 text-[11px] font-extrabold text-white focus:outline-none cursor-pointer"
+              >
+                {availableCycles.map((cyc) => (
+                  <option key={cyc} value={cyc} className="text-slate-900">
+                    Ciclo {cyc}
+                  </option>
+                ))}
+                <option value="Todos" className="text-slate-900">
+                  Todos los ciclos
+                </option>
+              </select>
+            )}
             <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
             <div className="hidden md:block">
               <InstallPwaButton variant="dark" />
@@ -294,6 +330,21 @@ export function BackstageShell({
                         </button>
                       );
                     })}
+                    {onOpenCycleWizard && (
+                      <div className="mt-1 pt-1 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            onOpenCycleWizard();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left text-xs font-extrabold text-indigo-700 hover:bg-indigo-50 transition-colors"
+                        >
+                          <Sparkles className="h-4 w-4 text-indigo-600" />
+                          <span>Asistente Nuevo Ciclo</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

@@ -43,14 +43,33 @@ function inferScaleMax(responsesList = []) {
 function computeQuestionStats(responsesList = [], templates = []) {
   // Mapa auxiliar para recuperar el criterio ESA/PEPSAL en respuestas previas a la v3
   const criteriaByText = new Map();
+  const questionMetaByTplAndId = new Map();
+  const questionMetaById = new Map();
   templates.forEach((tpl) => {
-    const allQuestions = Array.isArray(tpl.sections) && tpl.sections.length > 0
-      ? tpl.sections.flatMap((s) => s.questions || [])
-      : tpl.questions || [];
-    allQuestions.forEach((q) => {
-      if (q.text && q.criteria) {
-        criteriaByText.set(String(q.text).trim(), q.criteria);
-      }
+    const sections =
+      Array.isArray(tpl.sections) && tpl.sections.length > 0
+        ? tpl.sections
+        : [{ title: '', questions: tpl.questions || [] }];
+    sections.forEach((sec) => {
+      (sec.questions || []).forEach((q) => {
+        const cleanText = String(q.text || '').trim();
+        if (cleanText && q.criteria) {
+          criteriaByText.set(cleanText, q.criteria);
+        }
+        if (q.id && cleanText) {
+          const meta = {
+            text: cleanText,
+            criteria: q.criteria || '',
+            sectionTitle: String(sec.title || '').trim(),
+          };
+          if (tpl.id) {
+            questionMetaByTplAndId.set(`${tpl.id}::${q.id}`, meta);
+          }
+          if (!questionMetaById.has(q.id)) {
+            questionMetaById.set(q.id, meta);
+          }
+        }
+      });
     });
   });
 
@@ -59,16 +78,21 @@ function computeQuestionStats(responsesList = [], templates = []) {
   responsesList.forEach((r) => {
     (r.answers || []).forEach((a) => {
       if (a.type !== 'rating' && a.type !== 'maturity' && a.type !== 'yesno') return;
-      const text = String(a.questionText || '').trim();
+      const latestMeta =
+        (r.templateId && a.questionId
+          ? questionMetaByTplAndId.get(`${r.templateId}::${a.questionId}`)
+          : null) ||
+        (a.questionId ? questionMetaById.get(a.questionId) : null);
+      const text = String(latestMeta?.text || a.questionText || '').trim();
       if (!text) return;
-      const sectionTitle = String(a.sectionTitle || '').trim();
+      const sectionTitle = String(latestMeta?.sectionTitle || a.sectionTitle || '').trim();
       const key = `${a.type}::${sectionTitle}::${text}`;
       if (!map.has(key)) {
         map.set(key, {
           key,
           text,
           sectionTitle,
-          criteria: a.criteria || criteriaByText.get(text) || '',
+          criteria: latestMeta?.criteria || a.criteria || criteriaByText.get(text) || '',
           type: a.type,
           scaleMax: a.type === 'maturity' ? 4 : 5,
           total: 0,

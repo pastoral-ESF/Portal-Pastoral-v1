@@ -4,6 +4,7 @@ import { storageService, buildUnifiedCalendarEvents } from './services/storageSe
 import { authService } from './services/authService';
 import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
+import { automationService } from './services/automationService';
 import { NOTION_CALENDAR_2026_2027 } from './data/notionCalendar2026';
 import { ToastContainer } from './components/common/ToastContainer';
 import { AppUpdateBanner } from './components/common/AppUpdateBanner';
@@ -21,6 +22,9 @@ import { AccompanimentBoxView } from './components/public/AccompanimentBoxView';
 import { VafejeView } from './components/public/VafejeView';
 import { PublicEvaluationView } from './components/public/PublicEvaluationView';
 import { PublicRegistrationView } from './components/public/PublicRegistrationView';
+import { PublicMarcoFormativoView } from './components/public/PublicMarcoFormativoView';
+import { PublicMjsDirectoryFormView } from './components/public/PublicMjsDirectoryFormView';
+import { PublicMjsStudyView } from './components/public/PublicMjsStudyView';
 
 // Vistas Backstage
 import { BackstageGate } from './components/backstage/BackstageGate';
@@ -28,11 +32,14 @@ import { DashboardView } from './components/backstage/DashboardView';
 import { TasksView } from './components/backstage/TasksView';
 import { CartaPlannerView } from './components/backstage/CartaPlannerView';
 import { PepsalView } from './components/backstage/PepsalView';
+import { MarcoFormativoView } from './components/backstage/MarcoFormativoView';
+import { MjsManagementView } from './components/backstage/MjsManagementView';
 import { PrintableCarta } from './components/backstage/PrintableCarta';
 import { PrintablePlantaFisica } from './components/backstage/PrintablePlantaFisica';
 import { PrintableEvaluationReport } from './components/backstage/PrintableEvaluationReport';
 import { PrintableAttendanceList } from './components/backstage/PrintableAttendanceList';
 import { PrintablePermissionSlip } from './components/backstage/PrintablePermissionSlip';
+import { PrintableMarcoFormativo } from './components/backstage/PrintableMarcoFormativo';
 import { PrintableQrPoster } from './components/backstage/PrintableQrPoster';
 import { buildQrImageUrl } from './services/evaluationService';
 import { CalendarManagerView } from './components/backstage/CalendarManagerView';
@@ -45,29 +52,57 @@ import { AdminPanelView } from './components/backstage/AdminPanelView';
 import { PortalContentEditorView } from './components/backstage/PortalContentEditorView';
 import { UsersProfileView } from './components/backstage/UsersProfileView';
 import { AuditLogView } from './components/backstage/AuditLogView';
+import { NewCycleWizardModal } from './components/backstage/NewCycleWizardModal';
+import {
+  DEFAULT_ACTIVE_CYCLE,
+  getItemCycle,
+  collectAvailableCycles,
+} from './utils/schoolCycle';
 
 function parseEvaluationHash() {
   if (typeof window === 'undefined') return null;
-  const rawHash = window.location.hash || '';
+  const rawHash = (window.location.hash || '').trim();
   if (!rawHash.toLowerCase().startsWith('#evaluar=')) return null;
   const params = new URLSearchParams(rawHash.slice(1));
-  const eventId = params.get('evaluar');
+  const eventId = (params.get('evaluar') || '').trim().replace(/[.,;!?]+$/, '');
   if (!eventId) return null;
   return {
     eventId,
-    templateId: params.get('plantilla') || '',
-    audience: params.get('destinatario') || '',
+    templateId: (params.get('plantilla') || '').trim(),
+    audience: (params.get('destinatario') || '').trim(),
   };
 }
 
 function parseRegistrationHash() {
   if (typeof window === 'undefined') return null;
-  const rawHash = window.location.hash || '';
+  const rawHash = (window.location.hash || '').trim();
   if (!rawHash.toLowerCase().startsWith('#registro=')) return null;
   const params = new URLSearchParams(rawHash.slice(1));
-  const eventId = params.get('registro');
+  const eventId = (params.get('registro') || '').trim().replace(/[.,;!?]+$/, '');
   if (!eventId) return null;
   return { eventId };
+}
+
+function parseStudyHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  if (!rawHash.toLowerCase().startsWith('#estudio=')) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const studyId = (params.get('estudio') || '').trim().replace(/[.,;!?]+$/, '');
+  if (!studyId) return null;
+  return { studyId };
+}
+
+function parseMjsDirectoryHash() {
+  if (typeof window === 'undefined') return false;
+  const rawHash = (window.location.hash || '').trim().toLowerCase();
+  return rawHash.startsWith('#directorio-mjs');
+}
+
+function parseMjsStudyHash() {
+  if (typeof window === 'undefined') return false;
+  const rawHash = (window.location.hash || '').trim().toLowerCase();
+  return rawHash.startsWith('#estudio-mjs');
 }
 
 export default function App() {
@@ -75,9 +110,13 @@ export default function App() {
   const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [evalRoute, setEvalRoute] = useState(() => parseEvaluationHash());
   const [regRoute, setRegRoute] = useState(() => parseRegistrationHash());
+  const [studyRoute, setStudyRoute] = useState(() => parseStudyHash());
   const [mode, setMode] = useState(() => {
     if (parseEvaluationHash()) return 'evaluate';
     if (parseRegistrationHash()) return 'register';
+    if (parseStudyHash()) return 'study';
+    if (parseMjsDirectoryHash()) return 'mjs-directory';
+    if (parseMjsStudyHash()) return 'mjs-study';
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -86,7 +125,7 @@ export default function App() {
       }
     }
     return 'gate'; // Página principal: Login del Departamento de Pastoral
-  }); // 'gate' | 'backstage' | 'public' | 'evaluate' | 'register'
+  }); // 'gate' | 'backstage' | 'public' | 'evaluate' | 'register' | 'study'
   const [publicTab, setPublicTab] = useState('home');
   const [currentUser, setCurrentUser] = useState(null);
   const [backstageTab, setBackstageTab] = useState('dashboard');
@@ -95,11 +134,14 @@ export default function App() {
   const [evaluatingEvent, setEvaluatingEvent] = useState(null);
   const [registeringEvent, setRegisteringEvent] = useState(null);
   const [registrationCenterEventId, setRegistrationCenterEventId] = useState('');
+  const [activeCycle, setActiveCycle] = useState(DEFAULT_ACTIVE_CYCLE);
+  const [cycleWizardOpen, setCycleWizardOpen] = useState(false);
   const [printJob, setPrintJob] = useState(null); // { type: 'carta' | 'plantaFisica', data }
   const [toasts, setToasts] = useState([]);
 
   const backstageRole = currentUser?.role || null;
   const isFullAdmin = isFullAdminRole(backstageRole);
+  const isCoordinatorOnly = backstageRole === ROLES.COORDINADOR;
   const isPastoralTeam = isPastoralTeamRole(backstageRole);
   // Si es Auxiliar/Agente de Pastoral con plantel asignado, su alcance se enfoca en su propio plantel
   const auxPlantel =
@@ -124,23 +166,33 @@ export default function App() {
       }
     });
 
-    const unsubRemote = storageService.subscribeRemote((remoteDb) => {
+    const unsubRemote = storageService.subscribeRemote((remoteDb, meta) => {
       setDb(remoteDb);
-      setRemoteLoaded(true);
+      if (!meta?.fromCache) {
+        setRemoteLoaded(true);
+      }
     });
     const remoteFallbackTimer = setTimeout(() => {
       setRemoteLoaded(true);
-    }, 4500);
+    }, 12000);
 
     const handleHashChange = () => {
       const parsedEval = parseEvaluationHash();
       const parsedReg = parseRegistrationHash();
+      const parsedStudy = parseStudyHash();
       setEvalRoute(parsedEval);
       setRegRoute(parsedReg);
+      setStudyRoute(parsedStudy);
       if (parsedEval) {
         setMode('evaluate');
       } else if (parsedReg) {
         setMode('register');
+      } else if (parsedStudy) {
+        setMode('study');
+      } else if (parseMjsDirectoryHash()) {
+        setMode('mjs-directory');
+      } else if (parseMjsStudyHash()) {
+        setMode('mjs-study');
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -175,21 +227,38 @@ export default function App() {
     [db]
   );
 
-  // Colecciones filtradas por plantel cuando el usuario es Auxiliar / Agente de Pastoral
+  const availableCycles = useMemo(
+    () => collectAvailableCycles(db.cartasDescriptivas, db.quickEvents),
+    [db.cartasDescriptivas, db.quickEvents]
+  );
+
+  // Colecciones filtradas por ciclo escolar y por plantel cuando el usuario es Auxiliar / Agente de Pastoral
   const scopedCartas = useMemo(() => {
-    if (!auxPlantel) return db.cartasDescriptivas || [];
-    return (db.cartasDescriptivas || []).filter((c) => c.plantel === auxPlantel);
-  }, [db.cartasDescriptivas, auxPlantel]);
+    const byCycle =
+      activeCycle === 'Todos'
+        ? db.cartasDescriptivas || []
+        : (db.cartasDescriptivas || []).filter((c) => getItemCycle(c) === activeCycle);
+    if (!auxPlantel) return byCycle;
+    return byCycle.filter((c) => c.plantel === auxPlantel);
+  }, [db.cartasDescriptivas, auxPlantel, activeCycle]);
 
   const scopedUnifiedEvents = useMemo(() => {
-    if (!auxPlantel) return allUnifiedEvents;
-    return allUnifiedEvents.filter((e) => e.plantel === auxPlantel || e.plantel === 'General');
-  }, [allUnifiedEvents, auxPlantel]);
+    const byCycle =
+      activeCycle === 'Todos'
+        ? allUnifiedEvents
+        : allUnifiedEvents.filter((e) => getItemCycle(e) === activeCycle);
+    if (!auxPlantel) return byCycle;
+    return byCycle.filter((e) => e.plantel === auxPlantel || e.plantel === 'General');
+  }, [allUnifiedEvents, auxPlantel, activeCycle]);
 
   const scopedQuickEvents = useMemo(() => {
-    if (!auxPlantel) return db.quickEvents || [];
-    return (db.quickEvents || []).filter((e) => e.plantel === auxPlantel);
-  }, [db.quickEvents, auxPlantel]);
+    const byCycle =
+      activeCycle === 'Todos'
+        ? db.quickEvents || []
+        : (db.quickEvents || []).filter((e) => getItemCycle(e) === activeCycle);
+    if (!auxPlantel) return byCycle;
+    return byCycle.filter((e) => e.plantel === auxPlantel);
+  }, [db.quickEvents, auxPlantel, activeCycle]);
 
   const scopedNotices = useMemo(() => {
     if (!auxPlantel) return db.notices || [];
@@ -312,6 +381,94 @@ export default function App() {
     }, 140);
   };
 
+  const handlePrintMarcoFormativo = (reportData) => {
+    setPrintJob({ type: 'marcoFormativo', data: reportData });
+    setTimeout(() => {
+      window.print();
+    }, 160);
+  };
+
+  const handleToggleMarcoFormativoOpen = (nextOpen) => {
+    const updated = storageService.savePortalSettings({
+      ...(db.portalSettings || {}),
+      marcoFormativoOpen: nextOpen,
+    });
+    setDb(updated);
+    recordAudit(
+      'Marco Formativo',
+      nextOpen ? 'Abrió' : 'Cerró',
+      'Estudio de Caracterización de Destinatarios',
+      '',
+      'General'
+    );
+    addToast(
+      nextOpen
+        ? 'Estudio del Marco Formativo abierto para el personal ESFER'
+        : 'Estudio del Marco Formativo cerrado'
+    );
+  };
+
+  const handleToggleMjsDirectoryOpen = (nextOpen) => {
+    const updated = storageService.savePortalSettings({
+      ...(db.portalSettings || {}),
+      mjsDirectoryOpen: nextOpen,
+    });
+    setDb(updated);
+    recordAudit(
+      'Gestión MJS',
+      nextOpen ? 'Abrió' : 'Cerró',
+      'Autorregistro Directorio MJS',
+      '',
+      'General'
+    );
+    addToast(
+      nextOpen
+        ? 'Autorregistro al Directorio MJS abierto'
+        : 'Autorregistro al Directorio MJS cerrado'
+    );
+  };
+
+  const handleToggleMjsStudyOpen = (nextOpen) => {
+    const updated = storageService.savePortalSettings({
+      ...(db.portalSettings || {}),
+      mjsStudyOpen: nextOpen,
+    });
+    setDb(updated);
+    recordAudit(
+      'Gestión MJS',
+      nextOpen ? 'Abrió' : 'Cerró',
+      'Estudio sobre el MJS',
+      '',
+      'General'
+    );
+    addToast(
+      nextOpen
+        ? 'Estudio sobre el MJS abierto para respuestas'
+        : 'Estudio sobre el MJS cerrado'
+    );
+  };
+
+  const handleSaveMjsPrivacyConfig = ({ enabled, text }) => {
+    const updated = storageService.savePortalSettings({
+      ...(db.portalSettings || {}),
+      mjsDirectoryPrivacyEnabled: enabled,
+      mjsDirectoryPrivacyText: text,
+    });
+    setDb(updated);
+    recordAudit(
+      'Gestión MJS',
+      'Configuró',
+      'Aviso de Privacidad Directorio MJS',
+      enabled ? 'Activo' : 'Oculto',
+      'General'
+    );
+    addToast(
+      enabled
+        ? 'Aviso de Privacidad activado y guardado'
+        : 'Aviso de Privacidad desactivado en el formulario'
+    );
+  };
+
   const handlePrintQrPoster = (posterData) => {
     setPrintJob({ type: 'qrPoster', data: posterData });
     let printed = false;
@@ -408,6 +565,62 @@ export default function App() {
     addToast('Carta Descriptiva eliminada', 'info');
   };
 
+  const handleBackupCartaToDrive = async (carta) => {
+    if (!carta) return;
+    if (!automationService.isConfigured(db.portalSettings)) {
+      addToast('Configura primero Google Drive en Gestión → Avisos y Buzón → Respaldo', 'info');
+      return;
+    }
+    try {
+      addToast(`Respaldando "${carta.name}" en Google Drive...`, 'info');
+      const res = await automationService.backupCartaPdf(db.portalSettings, carta);
+      recordAudit(
+        'Carta Descriptiva',
+        'Respaldó en Drive',
+        carta.name || carta.id,
+        res.plantaFileName ? 'PDF Carta + Planta Física' : 'PDF Carta',
+        carta.plantel || ''
+      );
+      addToast(
+        res.plantaFileName
+          ? 'PDFs de Carta y Planta Física guardados en Google Drive'
+          : 'PDF de Carta Descriptiva guardado en Google Drive',
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.message || 'No se pudo respaldar la carta en Google Drive', 'error');
+    }
+  };
+
+  const handleSendCartaEmail = async (
+    carta,
+    { recipients = '', plantaRecipients = '', customMessage = '' } = {}
+  ) => {
+    if (!carta) return;
+    if (!automationService.isConfigured(db.portalSettings)) {
+      addToast('Configura primero Google Apps Script en Gestión → Avisos y Buzón → Respaldo', 'info');
+      return;
+    }
+    try {
+      const res = await automationService.sendCartaEmail(db.portalSettings, carta, {
+        recipients,
+        plantaRecipients,
+        customMessage,
+      });
+      recordAudit(
+        'Carta Descriptiva',
+        'Envió por correo',
+        carta.name || carta.id,
+        res.message || '',
+        carta.plantel || ''
+      );
+      addToast(res.message || 'Correo enviado correctamente con PDF adjunto', 'success');
+    } catch (err) {
+      addToast(err?.message || 'No se pudo enviar el correo de la carta', 'error');
+      throw err;
+    }
+  };
+
   const handleApproveCarta = (id) => {
     const target = (db.cartasDescriptivas || []).find((c) => c.id === id);
     const approver = currentUser?.name || 'Departamento de Pastoral';
@@ -421,6 +634,54 @@ export default function App() {
       target?.plantel || ''
     );
     addToast(`Carta Descriptiva aprobada por ${approver}`);
+
+    const approvedCarta = (updated.cartasDescriptivas || []).find((c) => c.id === id) || target;
+    if (approvedCarta && automationService.isConfigured(db.portalSettings)) {
+      if (db.portalSettings?.autoBackupCartaOnApprove !== false) {
+        automationService
+          .backupCartaPdf(db.portalSettings, approvedCarta)
+          .then((res) => {
+            addToast(
+              res.plantaFileName
+                ? 'Respaldo automático en Google Drive listo (Carta + Planta Física)'
+                : 'Respaldo automático en Google Drive listo (PDF)',
+              'success'
+            );
+          })
+          .catch((err) => {
+            console.warn('Error en respaldo automático a Drive al aprobar carta:', err);
+          });
+      }
+
+      if (db.portalSettings?.autoEmailCartaOnApprove) {
+        const pKey =
+          approvedCarta.plantel === 'Otro' && approvedCarta.customPlantel
+            ? 'General'
+            : approvedCarta.plantel || 'General';
+        const recipients = [
+          db.portalSettings?.plantelNotificationEmails?.[pKey] || '',
+          db.portalSettings?.reminderTeamEmails || '',
+        ]
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+          .join(', ');
+        const plantaRecipients = db.portalSettings?.plantaFisicaEmails?.[pKey] || '';
+        if (recipients || plantaRecipients) {
+          automationService
+            .sendCartaEmail(db.portalSettings, approvedCarta, {
+              recipients,
+              plantaRecipients,
+              customMessage: `Carta Descriptiva aprobada por ${approver}.`,
+            })
+            .then((res) => {
+              addToast(`Envío automático: ${res.message}`, 'success');
+            })
+            .catch((err) => {
+              console.warn('Error en envío automático por correo al aprobar carta:', err);
+            });
+        }
+      }
+    }
   };
 
   const handleSavePlantaFisica = (cartaId, plantaFisica) => {
@@ -599,6 +860,37 @@ export default function App() {
     addToast('Visibilidad del evento actualizada', 'info');
   };
 
+  const handleCloneCartasToCycle = (clonedItems, targetCycle) => {
+    const { db: updated, addedCount } = storageService.cloneCartasToCycle(clonedItems);
+    setDb(updated);
+    recordAudit(
+      'Ciclo Escolar',
+      'Clonó Cartas',
+      `Ciclo ${targetCycle}`,
+      `${addedCount} carta(s) descriptiva(s) clonadas`,
+      'General'
+    );
+    addToast(`¡Se clonaron ${addedCount} Carta(s) Descriptiva(s) al Ciclo ${targetCycle}!`, 'success');
+  };
+
+  const handleImportCycleEvents = (events, targetCycle) => {
+    const { db: updated, addedCount } = storageService.importCycleQuickEvents(events, targetCycle);
+    setDb(updated);
+    recordAudit(
+      'Ciclo Escolar',
+      'Importó Calendario',
+      `Ciclo ${targetCycle}`,
+      `${addedCount} evento(s) agregados`,
+      'General'
+    );
+    addToast(
+      addedCount > 0
+        ? `¡Se importaron ${addedCount} evento(s) al Ciclo ${targetCycle}!`
+        : 'Esos eventos ya estaban registrados en el calendario',
+      addedCount > 0 ? 'success' : 'info'
+    );
+  };
+
   const handleImportNotionCalendar = () => {
     const { db: updated, addedCount } = storageService.importNotionEvents(
       NOTION_CALENDAR_2026_2027
@@ -687,6 +979,7 @@ export default function App() {
       {printJob?.type === 'evalReport' && <PrintableEvaluationReport report={printJob.data} />}
       {printJob?.type === 'attendanceList' && <PrintableAttendanceList report={printJob.data} />}
       {printJob?.type === 'permissionSlip' && <PrintablePermissionSlip slip={printJob.data} />}
+      {printJob?.type === 'marcoFormativo' && <PrintableMarcoFormativo report={printJob.data} />}
       {printJob?.type === 'qrPoster' && <PrintableQrPoster poster={printJob.data} />}
 
       {/* Interfaz principal oculta durante @media print */}
@@ -718,15 +1011,49 @@ export default function App() {
           );
         })()}
 
-        {mode === 'register' && regRoute && (
-          <PublicRegistrationView
-            event={
-              [...allUnifiedEvents, ...(db.customRegistrations || [])].find(
-                (e) => e.id === regRoute.eventId || e.linkedQuickEventId === regRoute.eventId
-              ) || null
-            }
-            config={(db.eventRegistrationConfigs || {})[regRoute.eventId]}
-            onPrintPermissionSlip={handlePrintPermissionSlip}
+        {mode === 'register' && regRoute && (() => {
+          const resolvedEvent =
+            [...allUnifiedEvents, ...(db.customRegistrations || [])].find(
+              (e) => e.id === regRoute.eventId || e.linkedQuickEventId === regRoute.eventId
+            ) || null;
+          const regConfigs = db.eventRegistrationConfigs || {};
+          const resolvedConfig =
+            regConfigs[regRoute.eventId] ||
+            (resolvedEvent?.id ? regConfigs[resolvedEvent.id] : null) ||
+            (resolvedEvent?.linkedQuickEventId
+              ? regConfigs[resolvedEvent.linkedQuickEventId]
+              : null);
+          return (
+            <PublicRegistrationView
+              event={resolvedEvent}
+              config={resolvedConfig}
+              portalSettings={db.portalSettings}
+              onPrintPermissionSlip={handlePrintPermissionSlip}
+              syncing={!remoteLoaded}
+            />
+          );
+        })()}
+
+        {mode === 'study' && studyRoute && (
+          <PublicMarcoFormativoView
+            isOpen={db.portalSettings?.marcoFormativoOpen !== false}
+            syncing={!remoteLoaded}
+          />
+        )}
+
+        {mode === 'mjs-directory' && (
+          <PublicMjsDirectoryFormView
+            isOpen={db.portalSettings?.mjsDirectoryOpen !== false}
+            privacyEnabled={db.portalSettings?.mjsDirectoryPrivacyEnabled !== false}
+            privacyText={db.portalSettings?.mjsDirectoryPrivacyText || ''}
+            syncing={!remoteLoaded}
+          />
+        )}
+
+        {mode === 'mjs-study' && (
+          <PublicMjsStudyView
+            isOpen={db.portalSettings?.mjsStudyOpen !== false}
+            syncing={!remoteLoaded}
           />
         )}
 
@@ -747,6 +1074,10 @@ export default function App() {
             onLogout={handleLogout}
             unreadInboxCount={unreadInboxCount}
             pendingTasksCount={pendingTasksCount}
+            activeCycle={activeCycle}
+            availableCycles={availableCycles}
+            onSelectCycle={setActiveCycle}
+            onOpenCycleWizard={isFullAdmin ? () => setCycleWizardOpen(true) : null}
             onToast={addToast}
           >
             {backstageTab === 'dashboard' && isPastoralTeam && (
@@ -810,6 +1141,17 @@ export default function App() {
                 eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
                 onDeleteCarta={handleDeleteCarta}
                 onPrintCarta={handlePrintCarta}
+                onBackupCartaToDrive={
+                  automationService.isConfigured(db.portalSettings)
+                    ? handleBackupCartaToDrive
+                    : null
+                }
+                onSendCartaEmail={
+                  automationService.isConfigured(db.portalSettings)
+                    ? handleSendCartaEmail
+                    : null
+                }
+                portalSettings={db.portalSettings}
                 onOpenPepsalTab={() => setBackstageTab('pepsal')}
               />
             )}
@@ -823,6 +1165,18 @@ export default function App() {
                   setEditingCartaIntent({ presetPepsalAreaId: areaId });
                   setBackstageTab('planeador');
                 }}
+              />
+            )}
+
+            {backstageTab === 'marco-formativo' && isPastoralTeam && (
+              <MarcoFormativoView
+                isOpen={db.portalSettings?.marcoFormativoOpen !== false}
+                canManage={isFullAdmin}
+                restrictedPlantel={auxPlantel}
+                onToggleOpen={isFullAdmin ? handleToggleMarcoFormativoOpen : null}
+                onPrintReport={handlePrintMarcoFormativo}
+                onPrintQrPoster={handlePrintQrPoster}
+                onToast={addToast}
               />
             )}
 
@@ -903,6 +1257,20 @@ export default function App() {
               />
             )}
 
+            {backstageTab === 'gestion-mjs' && isCoordinatorOnly && (
+              <MjsManagementView
+                isOpen={db.portalSettings?.mjsDirectoryOpen !== false}
+                onToggleOpen={handleToggleMjsDirectoryOpen}
+                isStudyOpen={db.portalSettings?.mjsStudyOpen !== false}
+                onToggleStudyOpen={handleToggleMjsStudyOpen}
+                privacyEnabled={db.portalSettings?.mjsDirectoryPrivacyEnabled !== false}
+                privacyText={db.portalSettings?.mjsDirectoryPrivacyText || ''}
+                onSavePrivacyConfig={handleSaveMjsPrivacyConfig}
+                onPrintQrPoster={handlePrintQrPoster}
+                onToast={addToast}
+              />
+            )}
+
             {backstageTab === 'admin' && isPastoralTeam && (
               <AdminPanelView
                 notices={scopedNotices}
@@ -910,6 +1278,8 @@ export default function App() {
                 restrictedPlantel={auxPlantel}
                 isFullAdmin={isFullAdmin}
                 fullDb={db}
+                portalSettings={db.portalSettings}
+                onSavePortalSettings={handleSavePortalSettings}
                 onAddNotice={handleAddNotice}
                 onDeleteNotice={handleDeleteNotice}
                 onToggleNoticePin={handleToggleNoticePin}
@@ -1047,6 +1417,21 @@ export default function App() {
 
             <PublicMobileNav activeTab={publicTab} onSelectTab={handlePublicNavigate} />
           </div>
+        )}
+
+        {isFullAdmin && (
+          <NewCycleWizardModal
+            open={cycleWizardOpen}
+            onClose={() => setCycleWizardOpen(false)}
+            cartas={db.cartasDescriptivas || []}
+            quickEvents={db.quickEvents || []}
+            availableCycles={availableCycles}
+            activeCycle={activeCycle}
+            onCloneCartas={handleCloneCartasToCycle}
+            onImportCycleEvents={handleImportCycleEvents}
+            onSelectCycle={setActiveCycle}
+            onToast={addToast}
+          />
         )}
 
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />

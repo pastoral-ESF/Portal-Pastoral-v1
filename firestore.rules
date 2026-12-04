@@ -23,6 +23,24 @@ service cloud.firestore {
       allow update, delete: if request.auth != null;
     }
 
+    // Estudio Marco Formativo (envío del personal sin sesión; consulta y borrado de pruebas por equipo autenticado)
+    match /marcoFormativoResponses/{respId} {
+      allow create, read: if true;
+      allow update, delete: if request.auth != null;
+    }
+
+    // Directorio Interno del MJS (autorregistro público sin sesión; lectura/edición/borrado por equipo autenticado)
+    match /mjsDirectory/{memberId} {
+      allow create: if true;
+      allow read, update, delete: if request.auth != null;
+    }
+
+    // Estudio sobre el MJS (envío público anónimo sin sesión; lectura/borrado por equipo autenticado)
+    match /mjsStudyResponses/{respId} {
+      allow create: if true;
+      allow read, update, delete: if request.auth != null;
+    }
+
     // Bitácora de Cambios (solo lectura y creación por equipo autenticado; inmutable, nadie puede editar ni borrar)
     match /activityLogs/{logId} {
       allow read, create: if request.auth != null;

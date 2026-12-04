@@ -71,6 +71,7 @@ const MJS_ASSOCIATION_OPTIONS = [
   'ads (Amigos de Domingo Savio)',
   'PDB (Pandillas Don Bosco)',
   'Acólitos',
+  'Coros',
   'Realsa',
   'Grumis',
   'Forofos',
@@ -463,9 +464,18 @@ export function PublicEvaluationView({
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
             {!event
-              ? 'El enlace de evaluación no corresponde a un evento activo o aún se está sincronizando.'
+              ? 'El enlace de evaluación no corresponde a un evento activo o tu conexión tardó en responder.'
               : `La evaluación para "${event.title}" se encuentra cerrada por el Departamento de Pastoral.`}
           </p>
+          {!event && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs px-5 py-2.5 shadow-sm transition-colors"
+            >
+              Reintentar conexión
+            </button>
+          )}
           <p className="text-xs font-semibold text-slate-400">
             Ya puedes cerrar esta ventana.
           </p>

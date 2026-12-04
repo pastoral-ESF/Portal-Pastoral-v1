@@ -1,5 +1,5 @@
 // Service Worker ligero (Network-First sin caché rígida para HTML) para PWA
-const CACHE_NAME = 'pastoral-esfer-pwa-v4';
+const CACHE_NAME = 'pastoral-esfer-pwa-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

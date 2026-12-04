@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Users, Clock, GraduationCap, Sparkles, MessageCircle, Info, UserCheck } from 'lucide-react';
 import { WHATSAPP_CONFIG, PLANTEL_BADGE_STYLES } from '../../constants/config';
+import { MJS_MAIN_LOGO, getMjsAssociationLogo } from '../../constants/mjsLogos';
 
 const PLANTEL_FILTERS = ['Todos', 'Glandorff', 'Kennedy', 'Cordilleras'];
 
@@ -22,17 +23,28 @@ export function MjsDirectoryView({ groups = [], defaultWhatsappPhone }) {
     <div className="space-y-6">
       {/* Header */}
       <div className="rounded-3xl bg-gradient-to-r from-pastoral-deep via-pastoral to-pastoral-cyan p-6 sm:p-8 text-white shadow-soft">
-        <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-pastoral-gold">
-          <Users className="h-3.5 w-3.5" />
-          <span>Movimiento Juvenil Salesiano (MJS)</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-pastoral-gold">
+              <Users className="h-3.5 w-3.5" />
+              <span>Movimiento Juvenil Salesiano (MJS)</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black">
+              Directorio de Grupos Juveniles y de Infancia
+            </h1>
+            <p className="text-sm sm:text-base text-blue-100 max-w-2xl">
+              Encuentra el grupo ideal según tu plantel y grado escolar. Vive tardes de patio,
+              amistad, servicio y fe al estilo de Don Bosco.
+            </p>
+          </div>
+          <div className="bg-white rounded-2xl p-3 shadow-lg shrink-0 self-start sm:self-center">
+            <img
+              src={MJS_MAIN_LOGO}
+              alt="Movimiento Juvenil Salesiano (MJS)"
+              className="h-16 sm:h-20 w-auto object-contain"
+            />
+          </div>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-black mt-3">
-          Directorio de Grupos Juveniles y de Infancia
-        </h1>
-        <p className="text-sm sm:text-base text-blue-100 mt-1.5 max-w-2xl">
-          Encuentra el grupo ideal según tu plantel y grado escolar. Vive tardes de patio,
-          amistad, servicio y fe al estilo de Don Bosco.
-        </p>
       </div>
 
       {/* Pestañas de plantel */}
@@ -55,7 +67,9 @@ export function MjsDirectoryView({ groups = [], defaultWhatsappPhone }) {
 
       {/* Tarjetas de grupos */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {filtered.map((group) => (
+        {filtered.map((group) => {
+          const assocLogo = getMjsAssociationLogo(group.name);
+          return (
           <article
             key={group.id}
             className="rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-card hover:shadow-soft transition-all flex flex-col"
@@ -79,7 +93,22 @@ export function MjsDirectoryView({ groups = [], defaultWhatsappPhone }) {
                   </span>
                 </div>
 
-                <h2 className="text-xl font-black text-slate-900">{group.name}</h2>
+                <div className="flex items-center gap-3.5">
+                  {assocLogo ? (
+                    <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-slate-50 border border-slate-200/80 p-1.5 flex items-center justify-center shrink-0 shadow-xs">
+                      <img
+                        src={assocLogo}
+                        alt={`Logo ${group.name}`}
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-pastoral/10 border border-pastoral/20 flex items-center justify-center shrink-0">
+                      <Users className="h-7 w-7 text-pastoral" />
+                    </div>
+                  )}
+                  <h2 className="text-xl font-black text-slate-900 leading-tight">{group.name}</h2>
+                </div>
                 <p className="text-sm text-slate-600 leading-relaxed">{group.description}</p>
 
                 <div className="space-y-2 pt-2">
@@ -124,7 +153,8 @@ export function MjsDirectoryView({ groups = [], defaultWhatsappPhone }) {
               </a>
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
 
       {/* Nota informativa */}

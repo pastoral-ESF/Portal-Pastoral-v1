@@ -21,6 +21,7 @@ import {
   REGISTRATION_MJS_OPTIONS,
   SHIRT_SIZE_OPTIONS,
 } from '../../services/registrationService';
+import { automationService } from '../../services/automationService';
 import { formatPermissionDateLabel } from '../backstage/PrintablePermissionSlip';
 
 const PLANTEL_OPTIONS = [
@@ -31,7 +32,13 @@ const PLANTEL_OPTIONS = [
   'Otro / Invitado',
 ];
 
-export function PublicRegistrationView({ event, config, onPrintPermissionSlip }) {
+export function PublicRegistrationView({
+  event,
+  config,
+  portalSettings = null,
+  onPrintPermissionSlip,
+  syncing = false,
+}) {
   const fields = useMemo(
     () => ({ ...DEFAULT_REGISTRATION_FIELDS, ...(config?.fields || {}) }),
     [config]
@@ -101,6 +108,26 @@ export function PublicRegistrationView({ event, config, onPrintPermissionSlip })
     }
   }, [level, levelOptions]);
 
+  // Mientras se sincroniza Firestore en el primer acceso desde un celular nuevo
+  if (syncing && (!event || !config?.enabled)) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-3xl bg-white border border-slate-200 p-8 shadow-soft text-center space-y-4">
+          <div className="inline-flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-full px-4 py-2">
+            <LogoImage type="esfer" className="h-7 w-auto" />
+            <span className="h-4 w-px bg-slate-200" />
+            <LogoImage type="pastoral" className="h-7 w-auto" />
+          </div>
+          <div className="h-10 w-10 rounded-full border-4 border-emerald-600/20 border-t-emerald-600 animate-spin mx-auto" />
+          <h1 className="text-lg font-black text-slate-900">Cargando inscripción...</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
+            Un momento por favor, estamos conectando con el Portal Pastoral.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Evento no encontrado o inscripción cerrada
   if (!event || !config?.enabled) {
     return (
@@ -119,9 +146,18 @@ export function PublicRegistrationView({ event, config, onPrintPermissionSlip })
           </h1>
           <p className="text-sm text-slate-600 leading-relaxed">
             {!event
-              ? 'El enlace de inscripción no corresponde a un evento activo o aún se está sincronizando.'
+              ? 'El enlace de inscripción no corresponde a un evento activo o tu conexión tardó en responder.'
               : `El registro para "${event.title}" se encuentra cerrado por el Departamento de Pastoral.`}
           </p>
+          {!event && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs px-5 py-2.5 shadow-sm transition-colors"
+            >
+              Reintentar conexión
+            </button>
+          )}
           <p className="text-xs font-semibold text-slate-400">
             Ya puedes cerrar esta ventana.
           </p>
@@ -387,6 +423,31 @@ export function PublicRegistrationView({ event, config, onPrintPermissionSlip })
         })),
       });
       setSubmittedRecord(saved);
+      // Envío silencioso de confirmación por correo si el participante dejó su email
+      if (
+        saved?.email &&
+        automationService.isConfigured(portalSettings) &&
+        portalSettings?.autoEmailRegistrationConfirm !== false
+      ) {
+        automationService
+          .sendRegistrationConfirmation(portalSettings, {
+            event: {
+              id: event.id,
+              title: event.title,
+              date: event.date || '',
+              startTime: event.startTime || '',
+              endTime: event.endTime || '',
+              location: event.location || '',
+              plantel: event.plantel || 'General',
+            },
+            registration: saved,
+            config: {
+              instructions: config?.instructions || '',
+              fields,
+            },
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       console.error(err);
       setError(

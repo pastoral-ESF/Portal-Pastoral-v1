@@ -131,17 +131,25 @@ export function EventRegistrationModal({
     setCustomQuestions((prev) => prev.filter((q) => q.id !== id));
   };
 
+  const buildConfigPayload = () => ({
+    enabled,
+    maxCapacity: Number(maxCapacity) > 0 ? Number(maxCapacity) : 0,
+    deadline: deadline || '',
+    instructions: instructions.trim(),
+    externalUrl: externalUrl.trim(),
+    fields,
+    permissionConfig: fields.trackPermission ? permissionConfig : null,
+    customQuestions,
+  });
+
+  const ensureSavedBeforeShare = () => {
+    if (!config?.enabled && enabled && onSaveConfig) {
+      onSaveConfig(event.id, buildConfigPayload());
+    }
+  };
+
   const handleSave = () => {
-    onSaveConfig(event.id, {
-      enabled,
-      maxCapacity: Number(maxCapacity) > 0 ? Number(maxCapacity) : 0,
-      deadline: deadline || '',
-      instructions: instructions.trim(),
-      externalUrl: externalUrl.trim(),
-      fields,
-      permissionConfig: fields.trackPermission ? permissionConfig : null,
-      customQuestions,
-    });
+    onSaveConfig(event.id, buildConfigPayload());
     if (onToast) {
       onToast(
         enabled
@@ -152,6 +160,7 @@ export function EventRegistrationModal({
   };
 
   const copyText = async (text, label = 'Enlace de inscripción copiado') => {
+    ensureSavedBeforeShare();
     try {
       await navigator.clipboard.writeText(text);
       if (onToast) onToast(label, 'success');
@@ -484,6 +493,7 @@ export function EventRegistrationModal({
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => ensureSavedBeforeShare()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold text-xs px-3.5 py-2"
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
@@ -493,6 +503,7 @@ export function EventRegistrationModal({
                   href={shareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => ensureSavedBeforeShare()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3.5 py-2"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -500,7 +511,10 @@ export function EventRegistrationModal({
                 </a>
                 <button
                   type="button"
-                  onClick={() => setProjectorOpen(true)}
+                  onClick={() => {
+                    ensureSavedBeforeShare();
+                    setProjectorOpen(true);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 font-black text-xs px-3.5 py-2 shadow-sm"
                   title="Proyectar el código QR en pantalla completa para que todos escaneen en vivo"
                 >

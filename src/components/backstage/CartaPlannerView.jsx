@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FileText,
   Plus,
@@ -20,10 +20,15 @@ import {
   Paperclip,
   UserCheck,
   UserPlus,
+  CloudUpload,
+  Mail,
+  Send,
+  Upload,
 } from 'lucide-react';
 import { PlantaFisicaModal } from './PlantaFisicaModal';
 import { Modal } from '../common/Modal';
 import { authService } from '../../services/authService';
+import { parseCartaDocxFile } from '../../utils/docxCartaImporter';
 import {
   CARTA_PLANTEL_OPTIONS,
   ACTIVITY_STATUSES,
@@ -37,6 +42,71 @@ import {
   PEPSAL_RETOS,
   getPepsalAreaById,
 } from '../../constants/pepsalCatalog';
+
+const CARTA_DRAFT_STORAGE_KEY = 'portal_pastoral_carta_draft_v1';
+
+function readSavedCartaDraft() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CARTA_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.form) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedCartaDraft(form) {
+  if (typeof window === 'undefined') return null;
+  try {
+    const payload = { form, savedAt: new Date().toISOString() };
+    window.localStorage.setItem(CARTA_DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function clearSavedCartaDraft() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CARTA_DRAFT_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function hasMeaningfulDraftContent(form) {
+  if (!form) return false;
+  if (String(form.name || '').trim()) return true;
+  if (String(form.objective || '').trim()) return true;
+  if (String(form.location || '').trim()) return true;
+  if (String(form.designer || '').trim()) return true;
+  if (Array.isArray(form.schedule) && form.schedule.some((r) => String(r.what || '').trim())) {
+    return true;
+  }
+  if (
+    Array.isArray(form.commissions) &&
+    form.commissions.some((c) => String(c.who || '').trim() || String(c.how || '').trim())
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function formatDraftTime(isoStr) {
+  if (!isoStr) return '';
+  try {
+    return new Date(isoStr).toLocaleTimeString('es-MX', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
 
 const RESOURCE_TYPES = [
   'PDF / Documento',
@@ -231,6 +301,9 @@ export function CartaPlannerView({
   eventRegistrationConfigs = {},
   onDeleteCarta,
   onPrintCarta,
+  onBackupCartaToDrive = null,
+  onSendCartaEmail = null,
+  portalSettings = null,
   onOpenPepsalTab,
 }) {
   const [mode, setMode] = useState(initialEditingCarta ? 'form' : 'list'); // 'list' | 'form'
@@ -239,10 +312,44 @@ export function CartaPlannerView({
   const [plantaFisicaCarta, setPlantaFisicaCarta] = useState(null);
   const [duplicatingCarta, setDuplicatingCarta] = useState(null);
   const [targetPlanteles, setTargetPlanteles] = useState([]);
+  const [targetPlantelDates, setTargetPlantelDates] = useState({});
+  const [emailingCarta, setEmailingCarta] = useState(null);
+  const [emailRecipients, setEmailRecipients] = useState('');
+  const [plantaEmailRecipients, setPlantaEmailRecipients] = useState('');
+  const [emailCustomMessage, setEmailCustomMessage] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [importingDocx, setImportingDocx] = useState(false);
+  const [docxImportError, setDocxImportError] = useState('');
+  const [docxImportNotice, setDocxImportNotice] = useState('');
+  const docxInputRef = useRef(null);
   const [teamUsers, setTeamUsers] = useState([]);
+  const [savedDraft, setSavedDraft] = useState(() => readSavedCartaDraft());
+  const [draftSavedAt, setDraftSavedAt] = useState(() => readSavedCartaDraft()?.savedAt || null);
   const [form, setForm] = useState(() =>
     buildFormFromIntent(initialEditingCarta, restrictedPlantel)
   );
+
+  // Autoguardado local continuo mientras el usuario llena la Carta Descriptiva
+  useEffect(() => {
+    if (mode !== 'form') return;
+    if (!hasMeaningfulDraftContent(form)) return;
+    const saved = writeSavedCartaDraft(form);
+    if (saved) {
+      setSavedDraft(saved);
+      setDraftSavedAt(saved.savedAt);
+    }
+  }, [form, mode]);
+
+  // Aviso si intenta cerrar o recargar la pestaña mientras edita un borrador
+  useEffect(() => {
+    if (mode !== 'form' || !hasMeaningfulDraftContent(form)) return undefined;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [form, mode]);
 
   useEffect(() => {
     authService
@@ -251,12 +358,100 @@ export function CartaPlannerView({
       .catch(() => setTeamUsers([]));
   }, []);
 
+  const handleImportDocxChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setDocxImportError('');
+    setImportingDocx(true);
+    try {
+      const parsed = await parseCartaDocxFile(file);
+      const base = createBlankCarta('PEPSAL-FE', restrictedPlantel || parsed.plantel || 'Glandorff');
+      const nextForm = {
+        ...base,
+        plantel: restrictedPlantel || parsed.plantel || base.plantel,
+        date: parsed.date || base.date,
+        startTime: parsed.startTime || base.startTime,
+        endTime: parsed.endTime || base.endTime,
+        name: parsed.name || '',
+        location: parsed.location || '',
+        designer: parsed.designer || '',
+        responsibleName: parsed.responsibleName || parsed.designer || '',
+        responsibleNames: parsed.designer ? [parsed.designer] : [],
+        objective: parsed.objective || '',
+        schedule: parsed.schedule && parsed.schedule.length > 0 ? parsed.schedule : base.schedule,
+        commissions:
+          parsed.commissions && parsed.commissions.length > 0
+            ? parsed.commissions
+            : base.commissions,
+        plantaFisica: parsed.plantaFisica
+          ? {
+              ...createDefaultPlantaFisica(parsed),
+              ...parsed.plantaFisica,
+              enabled: true,
+            }
+          : base.plantaFisica,
+      };
+      setForm(nextForm);
+      setDocxImportNotice(
+        `Archivo "${file.name}" importado correctamente (${nextForm.schedule.length} fila(s) de horario, ${nextForm.commissions.length} comisión(es)${
+          parsed.plantaFisica ? ' y solicitud de Planta Física' : ''
+        }). Revisa la fecha, elige la vinculación ESA/PEPSAL y pulsa Guardar.`
+      );
+      setMode('form');
+    } catch (err) {
+      setDocxImportError(err?.message || 'No se pudo leer el archivo Word (.docx).');
+    } finally {
+      setImportingDocx(false);
+    }
+  };
+
+  const openEmailModal = (carta) => {
+    const pKey =
+      carta.plantel === 'Otro' && carta.customPlantel ? 'General' : carta.plantel || 'General';
+    const plantelList = portalSettings?.plantelNotificationEmails?.[pKey] || '';
+    const teamList = portalSettings?.reminderTeamEmails || '';
+    const defaultRecipients = [plantelList, teamList]
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .join(', ');
+    const defaultPlanta = portalSettings?.plantaFisicaEmails?.[pKey] || '';
+    setEmailRecipients(defaultRecipients);
+    setPlantaEmailRecipients(defaultPlanta);
+    setEmailCustomMessage('');
+    setEmailingCarta(carta);
+  };
+
+  const handleConfirmSendEmail = async (e) => {
+    e.preventDefault();
+    if (!emailingCarta || !onSendCartaEmail) return;
+    setSendingEmail(true);
+    try {
+      await onSendCartaEmail(emailingCarta, {
+        recipients: emailRecipients.trim(),
+        plantaRecipients: plantaEmailRecipients.trim(),
+        customMessage: emailCustomMessage.trim(),
+      });
+      setEmailingCarta(null);
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
   const openDuplicateModal = (carta) => {
     const corePlanteles = ['Glandorff', 'Kennedy', 'Cordilleras'];
     const suggested = restrictedPlantel
       ? [restrictedPlantel]
       : corePlanteles.filter((p) => p !== carta.plantel);
-    setTargetPlanteles(suggested.length ? suggested : ['Kennedy']);
+    const chosen = suggested.length ? suggested : ['Kennedy'];
+    const initialDates = {};
+    ['Glandorff', 'Kennedy', 'Cordilleras', 'General', 'TSJB (Templo San Juan Bosco)'].forEach(
+      (p) => {
+        initialDates[p] = carta.date || new Date().toISOString().slice(0, 10);
+      }
+    );
+    setTargetPlanteles(chosen);
+    setTargetPlantelDates(initialDates);
     setDuplicatingCarta(carta);
   };
 
@@ -282,11 +477,18 @@ export function CartaPlannerView({
         ...rest
       } = duplicatingCarta;
 
+      const assignedDate = targetPlantelDates[plantel] || duplicatingCarta.date || '';
+
       onSaveCarta({
         ...rest,
         id: null,
         plantel,
         customPlantel: '',
+        date: assignedDate,
+        endDate:
+          duplicatingCarta.endDate && duplicatingCarta.date && assignedDate === duplicatingCarta.date
+            ? duplicatingCarta.endDate
+            : '',
         status: 'En planeación',
         schedule: (duplicatingCarta.schedule || []).map((row, rIdx) => ({
           ...row,
@@ -301,6 +503,7 @@ export function CartaPlannerView({
 
     setDuplicatingCarta(null);
     setTargetPlanteles([]);
+    setTargetPlantelDates({});
   };
 
   useEffect(() => {
@@ -386,7 +589,7 @@ export function CartaPlannerView({
       ...prev,
       commissions: [
         ...prev.commissions,
-        { id: `com-extra-${Date.now()}`, what: 'OTRO', who: '', how: '', material: '' },
+        { id: `com-extra-${Date.now()}`, stage: 'Previo', what: 'OTRO', who: '', how: '', material: '' },
       ],
     }));
   };
@@ -543,6 +746,9 @@ export function CartaPlannerView({
         : null,
     };
     onSaveCarta(cleanedCarta);
+    clearSavedCartaDraft();
+    setSavedDraft(null);
+    setDraftSavedAt(null);
     setMode('list');
   };
 
@@ -620,18 +826,96 @@ export function CartaPlannerView({
               PDF.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setForm(createBlankCarta('PEPSAL-FE', restrictedPlantel || 'Glandorff'));
-              setMode('form');
-            }}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-sm px-5 py-3 shadow-sm transition-all shrink-0"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nueva Carta Descriptiva</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={docxInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={handleImportDocxChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importingDocx}
+              onClick={() => docxInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-800 font-extrabold text-sm px-4 py-3 shadow-sm transition-all"
+              title="Importar una Carta Descriptiva anterior desde Word (.docx)"
+            >
+              <Upload className="h-4 w-4" />
+              <span>{importingDocx ? 'Leyendo Word...' : 'Importar Word (.docx)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDocxImportNotice('');
+                setForm(createBlankCarta('PEPSAL-FE', restrictedPlantel || 'Glandorff'));
+                setMode('form');
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-sm px-5 py-3 shadow-sm transition-all"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nueva Carta Descriptiva</span>
+            </button>
+          </div>
         </div>
+
+        {docxImportError && (
+          <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-700 flex items-center justify-between gap-2">
+            <span>{docxImportError}</span>
+            <button
+              type="button"
+              onClick={() => setDocxImportError('')}
+              className="text-rose-500 hover:text-rose-800 font-black"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Banner de recuperación de borrador autoguardado */}
+        {savedDraft?.form && (
+          <div className="rounded-3xl bg-amber-50 border border-amber-300 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="h-10 w-10 rounded-2xl bg-amber-200/80 text-amber-900 flex items-center justify-center shrink-0">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black text-amber-950">
+                  Tienes un borrador de Carta Descriptiva sin guardar
+                </div>
+                <p className="text-xs text-amber-800 mt-0.5 truncate">
+                  <strong>{savedDraft.form.name || 'Carta sin título'}</strong>
+                  {savedDraft.savedAt ? ` · Autoguardado a las ${formatDraftTime(savedDraft.savedAt)}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setForm(savedDraft.form);
+                  setDraftSavedAt(savedDraft.savedAt || null);
+                  setMode('form');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs px-4 py-2 shadow-sm transition-colors"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Continuar borrador</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearSavedCartaDraft();
+                  setSavedDraft(null);
+                  setDraftSavedAt(null);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs px-3 py-2 transition-colors"
+              >
+                <span>Descartar</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Barra de filtros por Estatus y Plantel */}
         <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -952,6 +1236,28 @@ export function CartaPlannerView({
                       <Copy className="h-3.5 w-3.5" />
                       <span>Duplicar</span>
                     </button>
+                    {onSendCartaEmail && (
+                      <button
+                        type="button"
+                        onClick={() => openEmailModal(c)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 border border-emerald-200 text-emerald-800 hover:text-white px-3 py-1.5 text-xs font-bold transition-colors"
+                        title="Enviar PDF de esta Carta (y Planta Física) por correo electrónico"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        <span>Correo</span>
+                      </button>
+                    )}
+                    {onBackupCartaToDrive && (
+                      <button
+                        type="button"
+                        onClick={() => onBackupCartaToDrive(c)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-600 border border-indigo-200 text-indigo-800 hover:text-white px-3 py-1.5 text-xs font-bold transition-colors"
+                        title="Respaldar PDF de esta Carta (y Planta Física) en Google Drive"
+                      >
+                        <CloudUpload className="h-3.5 w-3.5" />
+                        <span>Drive</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onPrintCarta(c)}
@@ -1017,31 +1323,42 @@ export function CartaPlannerView({
 
               <div className="space-y-2">
                 <div className="text-xs font-extrabold text-slate-700 uppercase">
-                  Selecciona el/los planteles destino:
+                  Selecciona el/los planteles destino y su fecha:
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
                   {(restrictedPlantel
                     ? [restrictedPlantel, 'TSJB (Templo San Juan Bosco)']
                     : ['Glandorff', 'Kennedy', 'Cordilleras', 'General', 'TSJB (Templo San Juan Bosco)']
                   ).map((p) => {
                     const checked = targetPlanteles.includes(p);
                     return (
-                      <label
+                      <div
                         key={p}
-                        className={`flex items-center gap-2 rounded-2xl border p-3 cursor-pointer text-xs font-bold transition-all ${
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 text-xs font-bold transition-all ${
                           checked
                             ? 'bg-pastoral/5 border-pastoral text-pastoral-deep ring-1 ring-pastoral/20'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-pastoral/40'
+                            : 'bg-white border-slate-200 text-slate-600'
                         }`}
                       >
+                        <label className="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleTargetPlantel(p)}
+                            className="rounded border-slate-300 text-pastoral focus:ring-pastoral"
+                          />
+                          <span className="truncate">{p}</span>
+                        </label>
                         <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleTargetPlantel(p)}
-                          className="rounded border-slate-300 text-pastoral focus:ring-pastoral"
+                          type="date"
+                          disabled={!checked}
+                          value={targetPlantelDates[p] || duplicatingCarta.date || ''}
+                          onChange={(e) =>
+                            setTargetPlantelDates((prev) => ({ ...prev, [p]: e.target.value }))
+                          }
+                          className="rounded-xl border border-slate-300 bg-white disabled:opacity-40 px-2.5 py-1 text-xs font-bold text-slate-800"
                         />
-                        <span className="truncate">{p}</span>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
@@ -1070,12 +1387,150 @@ export function CartaPlannerView({
             </form>
           )}
         </Modal>
+
+        {/* Modal Enviar Carta Descriptiva (+ Planta Física) por Correo con PDF adjunto */}
+        <Modal
+          open={Boolean(emailingCarta)}
+          onClose={() => !sendingEmail && setEmailingCarta(null)}
+          title="Enviar Carta Descriptiva por Correo (PDF)"
+          subtitle={
+            emailingCarta
+              ? `${emailingCarta.name} · ${emailingCarta.date || ''} · Plantel ${emailingCarta.plantel || 'General'}`
+              : ''
+          }
+          maxWidth="max-w-lg"
+        >
+          {emailingCarta && (
+            <form onSubmit={handleConfirmSendEmail} className="space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Se enviará un correo oficial desde{' '}
+                <strong>pastoral@esfersalesianos.edu.mx</strong> con el PDF oficial adjunto (con
+                logotipos, ESA, PEPSAL, comisiones y firmas).
+              </p>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Para · Carta Descriptiva (separados por coma)
+                </label>
+                {emailingCarta.plantel === 'Cordilleras' && (
+                  <div className="flex flex-wrap gap-1.5 pb-1">
+                    {[
+                      {
+                        label: 'Solo Preescolar / Primaria',
+                        key: 'Cordilleras (Preescolar / Primaria)',
+                      },
+                      {
+                        label: 'Solo Secundaria / Prepa',
+                        key: 'Cordilleras (Secundaria / Prepa)',
+                      },
+                      {
+                        label: 'Ambas secciones Cordilleras',
+                        key: 'Cordilleras',
+                      },
+                    ].map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => {
+                          const list = portalSettings?.plantelNotificationEmails?.[preset.key] || '';
+                          const team = portalSettings?.reminderTeamEmails || '';
+                          setEmailRecipients(
+                            [list, team]
+                              .map((s) => String(s || '').trim())
+                              .filter(Boolean)
+                              .join(', ')
+                          );
+                        }}
+                        className="rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 px-2.5 py-1 text-[11px] font-extrabold transition-colors"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={emailRecipients}
+                  onChange={(e) => setEmailRecipients(e.target.value)}
+                  placeholder="direccion@esfersalesianos.edu.mx, comunicacion@..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                />
+              </div>
+
+              {emailingCarta.plantaFisica && emailingCarta.plantaFisica.enabled !== false && (
+                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-1.5">
+                  <label className="block text-xs font-extrabold text-emerald-900 uppercase">
+                    Para · Solicitud de Planta Física (PDF separado)
+                  </label>
+                  <input
+                    type="text"
+                    value={plantaEmailRecipients}
+                    onChange={(e) => setPlantaEmailRecipients(e.target.value)}
+                    placeholder="plantafisica@esfersalesianos.edu.mx"
+                    className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-400/30 focus:border-emerald-500"
+                  />
+                  <p className="text-[11px] text-emerald-800">
+                    Esta carta requiere mobiliario/equipo. Si pones correo aquí, Planta Física
+                    recibirá su propio correo únicamente con el PDF de mobiliario.
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Nota o mensaje adicional <span className="text-slate-400 font-normal normal-case">(opcional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={emailCustomMessage}
+                  onChange={(e) => setEmailCustomMessage(e.target.value)}
+                  placeholder="Ej. Les compartimos la carta aprobada para su conocimiento y apoyo logístico..."
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={sendingEmail}
+                  onClick={() => setEmailingCarta(null)}
+                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    sendingEmail ||
+                    (!emailRecipients.trim() && !plantaEmailRecipients.trim())
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{sendingEmail ? 'Enviando correo(s)...' : 'Enviar PDF por correo'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
       </div>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {docxImportNotice && (
+        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 text-xs sm:text-sm font-bold text-indigo-900 flex items-start justify-between gap-3">
+          <span>{docxImportNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDocxImportNotice('')}
+            className="text-indigo-500 hover:text-indigo-800 font-black shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {/* Barra superior del formulario */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -1093,6 +1548,12 @@ export function CartaPlannerView({
             <p className="text-xs text-slate-500">
               Formato oficial ESFER Salesianos · Chihuahua
             </p>
+            {draftSavedAt && hasMeaningfulDraftContent(form) && (
+              <p className="text-[11px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Borrador autoguardado en este dispositivo · {formatDraftTime(draftSavedAt)}</span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -1652,20 +2113,40 @@ export function CartaPlannerView({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[760px]">
+          <table className="w-full text-sm min-w-[840px]">
             <thead>
               <tr className="text-left text-xs font-extrabold text-slate-500 uppercase border-b border-slate-200">
-                <th className="py-2 pr-2 w-52">¿Qué?</th>
+                <th className="py-2 pr-2 w-28">Etapa</th>
+                <th className="py-2 px-2 w-48">¿Qué?</th>
                 <th className="py-2 px-2 w-44">Responsable (¿Quién?)</th>
                 <th className="py-2 px-2">Proceso (¿Cómo?)</th>
-                <th className="py-2 px-2 w-48">Material (¿Con qué?)</th>
+                <th className="py-2 px-2 w-44">Material (¿Con qué?)</th>
                 <th className="py-2 pl-2 w-10" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {form.commissions.map((row, idx) => (
+              {form.commissions.map((row, idx) => {
+                const rowStage = row.stage || 'Previo';
+                const stageStyle =
+                  rowStage === 'Durante'
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : rowStage === 'Después'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : 'border-indigo-200 bg-indigo-50 text-indigo-900';
+                return (
                 <tr key={row.id || idx}>
                   <td className="py-2 pr-2">
+                    <select
+                      value={rowStage}
+                      onChange={(e) => updateCommissionRow(idx, 'stage', e.target.value)}
+                      className={`w-full rounded-lg border px-2 py-2 text-xs font-extrabold focus:outline-none ${stageStyle}`}
+                    >
+                      <option value="Previo">Previo</option>
+                      <option value="Durante">Durante</option>
+                      <option value="Después">Después</option>
+                    </select>
+                  </td>
+                  <td className="py-2 px-2">
                     <input
                       type="text"
                       value={row.what}
@@ -1711,7 +2192,8 @@ export function CartaPlannerView({
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -7,7 +7,7 @@
  * segunda fase sin reescribir ningún componente de React.
  */
 
-import { doc, onSnapshot, setDoc, updateDoc, deleteField } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, setDoc, updateDoc, deleteField } from 'firebase/firestore';
 import { firestoreDb, isFirebaseConfigured } from './firebase';
 import { SEED_DATA } from '../data/seedData';
 import {
@@ -132,41 +132,59 @@ export const storageService = {
       return () => {};
     }
     const ref = doc(firestoreDb, ...FIRESTORE_DOC_PATH);
-    return onSnapshot(
+    let active = true;
+
+    const processSnapshot = (snap, forceServer = false) => {
+      if (!active || !snap.exists()) return;
+      const rawRemote = snap.data();
+      const needsTemplateMigration =
+        (rawRemote?.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION;
+      const remote = normalizeDb(rawRemote);
+      memoryDb = remote;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
+      } catch {
+        // ignore
+      }
+      // Si Firestore aún tenía plantillas de una versión anterior, actualiza solo las plantillas en state_v1
+      if (needsTemplateMigration) {
+        setDoc(
+          ref,
+          {
+            evaluationTemplatesVersion: EVALUATION_TEMPLATES_VERSION,
+            evaluationTemplates: JSON.parse(JSON.stringify(remote.evaluationTemplates)),
+            _syncedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        ).catch((err) => {
+          console.warn('No se pudo migrar evaluationTemplates en Firestore:', err);
+        });
+      }
+      onData(remote, {
+        fromCache: forceServer ? false : Boolean(snap.metadata?.fromCache),
+      });
+    };
+
+    // Lectura rápida directa (HTTP) para que en redes móviles, Wi-Fi escolar o visor de WhatsApp
+    // cargue en milisegundos sin quedarse esperando al stream de onSnapshot.
+    getDoc(ref)
+      .then((snap) => processSnapshot(snap, true))
+      .catch((err) => {
+        console.warn('Lectura inicial getDoc en Firestore falló (continúa onSnapshot):', err);
+      });
+
+    const unsub = onSnapshot(
       ref,
-      (snap) => {
-        if (snap.exists()) {
-          const rawRemote = snap.data();
-          const needsTemplateMigration =
-            (rawRemote?.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION;
-          const remote = normalizeDb(rawRemote);
-          memoryDb = remote;
-          try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
-          } catch {
-            // ignore
-          }
-          // Si Firestore aún tenía plantillas de una versión anterior (< 7), actualiza solo las plantillas en state_v1
-          if (needsTemplateMigration) {
-            setDoc(
-              ref,
-              {
-                evaluationTemplatesVersion: EVALUATION_TEMPLATES_VERSION,
-                evaluationTemplates: JSON.parse(JSON.stringify(remote.evaluationTemplates)),
-                _syncedAt: new Date().toISOString(),
-              },
-              { merge: true }
-            ).catch((err) => {
-              console.warn('No se pudo migrar evaluationTemplates en Firestore:', err);
-            });
-          }
-          onData(remote);
-        }
-      },
+      (snap) => processSnapshot(snap, false),
       (err) => {
         console.warn('Error en suscripción de Firestore:', err);
       }
     );
+
+    return () => {
+      active = false;
+      unsub();
+    };
   },
 
   resetDemoData() {
@@ -554,6 +572,72 @@ export const storageService = {
       }).catch(() => {});
     }
     return saved;
+  },
+
+  // --- APERTURA DE NUEVO CICLO ESCOLAR (CLONAR PASTORAL E IMPORTAR CALENDARIO) ---
+  cloneCartasToCycle(clonedItems = []) {
+    const db = readDb();
+    const existing = Array.isArray(db.cartasDescriptivas) ? db.cartasDescriptivas : [];
+    const now = Date.now();
+    const created = clonedItems.map((item, idx) => ({
+      ...item,
+      id: `carta-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      status: 'En planeación',
+      approvedBy: null,
+      approvedAt: null,
+      linkedQuickEventId: '',
+      createdAt: new Date().toISOString(),
+      schedule: (item.schedule || []).map((row, rIdx) => ({
+        ...row,
+        id: `sch-${now}-${idx}-${rIdx}`,
+      })),
+      commissions: (item.commissions || []).map((row, cIdx) => ({
+        ...row,
+        id: `com-${now}-${idx}-${cIdx}`,
+      })),
+    }));
+    db.cartasDescriptivas = [...created, ...existing];
+    return { db: writeDb(db), addedCount: created.length };
+  },
+
+  importCycleQuickEvents(events = [], targetCycle = '') {
+    const db = readDb();
+    const existing = Array.isArray(db.quickEvents) ? db.quickEvents : [];
+    const existingKeys = new Set(
+      existing.map((e) => `${e.date || ''}::${String(e.title || '').trim().toLowerCase()}::${e.plantel || ''}`)
+    );
+    const now = Date.now();
+    const toAdd = [];
+    (events || []).forEach((ev, idx) => {
+      const title = String(ev.title || '').trim();
+      const date = String(ev.date || '').trim();
+      if (!title || !date) return;
+      const plantel = ev.plantel || 'General';
+      const dedupeKey = `${date}::${title.toLowerCase()}::${plantel}`;
+      if (existingKeys.has(dedupeKey)) return;
+      existingKeys.add(dedupeKey);
+      toAdd.push({
+        id: `cycle-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        title,
+        date,
+        endDate: ev.endDate || '',
+        startTime: ev.startTime || '',
+        endTime: ev.endTime || '',
+        plantel,
+        location: ev.location || '',
+        category: ev.category || 'Institucional',
+        visibility: ev.visibility === 'publico' ? 'publico' : 'interno',
+        description: ev.description || '',
+        cycleId: targetCycle || ev.cycleId || '',
+        status: 'Aprobado',
+        createdAt: new Date().toISOString(),
+      });
+    });
+    if (toAdd.length === 0) {
+      return { db, addedCount: 0 };
+    }
+    db.quickEvents = [...existing, ...toAdd];
+    return { db: writeDb(db), addedCount: toAdd.length };
   },
 };
 

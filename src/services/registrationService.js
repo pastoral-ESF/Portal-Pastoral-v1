@@ -46,6 +46,7 @@ export const REGISTRATION_MJS_OPTIONS = [
   'ads (Amigos de Domingo Savio)',
   'PDB (Pandillas Don Bosco)',
   'Acólitos',
+  'Coros',
   'Realsa',
   'Grumis',
   'Forofos',
@@ -178,6 +179,5 @@ export const registrationService = {
 
 export function buildRegistrationLink(eventId) {
   if (typeof window === 'undefined') return '';
-  const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#registro=${encodeURIComponent(eventId)}`;
+  return `${window.location.origin}/registro/#registro=${encodeURIComponent(eventId)}`;
 }

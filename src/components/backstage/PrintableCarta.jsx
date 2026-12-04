@@ -167,16 +167,49 @@ export function PrintableCarta({ carta }) {
             </tr>
           </thead>
           <tbody>
-            {(carta.commissions || []).map((row, idx) => (
-              <tr key={row.id || idx} className="print-avoid-break">
-                <td className="border border-slate-400 px-2.5 py-1.5 font-bold bg-slate-50">
-                  {row.what}
-                </td>
-                <td className="border border-slate-400 px-2.5 py-1.5">{row.who}</td>
-                <td className="border border-slate-400 px-2.5 py-1.5">{row.how}</td>
-                <td className="border border-slate-400 px-2.5 py-1.5">{row.material}</td>
-              </tr>
-            ))}
+            {(() => {
+              const all = carta.commissions || [];
+              const hasStages = all.some((r) => Boolean(r.stage));
+              if (!hasStages) {
+                return all.map((row, idx) => (
+                  <tr key={row.id || idx} className="print-avoid-break">
+                    <td className="border border-slate-400 px-2.5 py-1.5 font-bold bg-slate-50">
+                      {row.what}
+                    </td>
+                    <td className="border border-slate-400 px-2.5 py-1.5">{row.who}</td>
+                    <td className="border border-slate-400 px-2.5 py-1.5">{row.how}</td>
+                    <td className="border border-slate-400 px-2.5 py-1.5">{row.material}</td>
+                  </tr>
+                ));
+              }
+              const stages = ['Previo', 'Durante', 'Después'];
+              return stages.map((st) => {
+                const items = all.filter((r) => (r.stage || 'Previo') === st);
+                if (items.length === 0) return null;
+                return (
+                  <React.Fragment key={st}>
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="border border-slate-400 bg-slate-200/80 px-2.5 py-1 text-center font-black uppercase tracking-wider text-[10px] text-[#1A235A]"
+                      >
+                        {st}
+                      </td>
+                    </tr>
+                    {items.map((row, idx) => (
+                      <tr key={row.id || `${st}-${idx}`} className="print-avoid-break">
+                        <td className="border border-slate-400 px-2.5 py-1.5 font-bold bg-slate-50">
+                          {row.what}
+                        </td>
+                        <td className="border border-slate-400 px-2.5 py-1.5">{row.who}</td>
+                        <td className="border border-slate-400 px-2.5 py-1.5">{row.how}</td>
+                        <td className="border border-slate-400 px-2.5 py-1.5">{row.material}</td>
+                      </tr>
+                    ))}
+                  </React.Fragment>
+                );
+              });
+            })()}
           </tbody>
         </table>
       </div>

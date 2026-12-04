@@ -268,7 +268,14 @@ export function EventEvaluationModal({
     }
   };
 
+  const ensureSavedBeforeShare = () => {
+    if (!config?.enabled && enabled && onSaveConfig) {
+      onSaveConfig(event.id, buildConfigPayload());
+    }
+  };
+
   const copyText = async (text, label = 'Enlace copiado al portapapeles') => {
+    ensureSavedBeforeShare();
     try {
       await navigator.clipboard.writeText(text);
       if (onToast) onToast(label, 'success');

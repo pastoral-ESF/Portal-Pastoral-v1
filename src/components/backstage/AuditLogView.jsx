@@ -7,6 +7,8 @@ import {
   User,
   Clock,
   ShieldCheck,
+  CalendarDays,
+  ChevronDown,
 } from 'lucide-react';
 import { auditService } from '../../services/auditService';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
@@ -17,7 +19,7 @@ function getActionBadgeStyle(action = '') {
   if (lower.includes('aprob') || lower.includes('cre') || lower.includes('agreg')) {
     return 'bg-emerald-100 text-emerald-800 border-emerald-200';
   }
-  if (lower.includes('respaldo') || lower.includes('import')) {
+  if (lower.includes('respaldo') || lower.includes('import') || lower.includes('clon')) {
     return 'bg-purple-100 text-purple-800 border-purple-200';
   }
   if (lower.includes('visibilidad') || lower.includes('configur') || lower.includes('abri') || lower.includes('cerr')) {
@@ -26,14 +28,42 @@ function getActionBadgeStyle(action = '') {
   return 'bg-sky-100 text-sky-800 border-sky-200';
 }
 
-function formatDateTime(iso = '') {
+function getLocalDateKey(input) {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return 'sin-fecha';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDayHeading(dateKey) {
+  if (!dateKey || dateKey === 'sin-fecha') return { tag: '', label: 'Sin fecha' };
+  const todayKey = getLocalDateKey(new Date());
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = getLocalDateKey(yesterday);
+
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const localDate = new Date(y, m - 1, d);
+  const pretty = localDate.toLocaleDateString('es-MX', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const capitalized = pretty.charAt(0).toUpperCase() + pretty.slice(1);
+
+  if (dateKey === todayKey) return { tag: 'Hoy', label: capitalized };
+  if (dateKey === yesterdayKey) return { tag: 'Ayer', label: capitalized };
+  return { tag: '', label: capitalized };
+}
+
+function formatTimeOnly(iso = '') {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
+  return d.toLocaleTimeString('es-MX', {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -45,7 +75,9 @@ export function AuditLogView({ onToast }) {
   const [moduleFilter, setModuleFilter] = useState('Todos');
   const [userFilter, setUserFilter] = useState('Todos');
   const [plantelFilter, setPlantelFilter] = useState('Todos');
+  const [dateFilter, setDateFilter] = useState(''); // '' = todos, 'TODAY', '7D', o 'YYYY-MM-DD'
   const [searchQuery, setSearchQuery] = useState('');
+  const [collapsedDays, setCollapsedDays] = useState({});
 
   const loadLogs = async () => {
     setLoading(true);
@@ -77,10 +109,21 @@ export function AuditLogView({ onToast }) {
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const todayKey = getLocalDateKey(new Date());
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+    const sevenDaysKey = getLocalDateKey(sevenDaysAgo);
+
     return logs.filter((l) => {
       if (moduleFilter !== 'Todos' && l.module !== moduleFilter) return false;
       if (userFilter !== 'Todos' && l.actorName !== userFilter) return false;
       if (plantelFilter !== 'Todos' && l.plantel !== plantelFilter) return false;
+      if (dateFilter) {
+        const logDay = getLocalDateKey(l.createdAt);
+        if (dateFilter === 'TODAY' && logDay !== todayKey) return false;
+        if (dateFilter === '7D' && logDay < sevenDaysKey) return false;
+        if (dateFilter !== 'TODAY' && dateFilter !== '7D' && logDay !== dateFilter) return false;
+      }
       if (q) {
         const hay = [l.actorName, l.actorEmail, l.module, l.action, l.targetTitle, l.details]
           .filter(Boolean)
@@ -90,11 +133,25 @@ export function AuditLogView({ onToast }) {
       }
       return true;
     });
-  }, [logs, moduleFilter, userFilter, plantelFilter, searchQuery]);
+  }, [logs, moduleFilter, userFilter, plantelFilter, dateFilter, searchQuery]);
+
+  const groupedByDay = useMemo(() => {
+    const map = new Map();
+    filteredLogs.forEach((log) => {
+      const key = getLocalDateKey(log.createdAt);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(log);
+    });
+    return Array.from(map.entries()).map(([dateKey, items]) => ({
+      dateKey,
+      ...formatDayHeading(dateKey),
+      items,
+    }));
+  }, [filteredLogs]);
 
   const todayCount = useMemo(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    return logs.filter((l) => String(l.createdAt || '').startsWith(todayIso)).length;
+    const todayKey = getLocalDateKey(new Date());
+    return logs.filter((l) => getLocalDateKey(l.createdAt) === todayKey).length;
   }, [logs]);
 
   const exportCsv = () => {
@@ -251,74 +308,166 @@ export function AuditLogView({ onToast }) {
               </option>
             ))}
           </select>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDateFilter(dateFilter === 'TODAY' ? '' : 'TODAY')}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                dateFilter === 'TODAY'
+                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-emerald-400'
+              }`}
+            >
+              Solo hoy
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateFilter(dateFilter === '7D' ? '' : '7D')}
+              className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                dateFilter === '7D'
+                  ? 'bg-pastoral border-pastoral text-white'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-pastoral/40'
+              }`}
+            >
+              Últimos 7 días
+            </button>
+            <input
+              type="date"
+              value={dateFilter && dateFilter !== 'TODAY' && dateFilter !== '7D' ? dateFilter : ''}
+              onChange={(e) => setDateFilter(e.target.value)}
+              title="Filtrar por un día específico"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                onClick={() => setDateFilter('')}
+                className="text-xs font-bold text-slate-500 hover:text-pastoral px-1"
+              >
+                Ver todos
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Listado cronológico */}
-      {filteredLogs.length === 0 ? (
+      {/* Listado agrupado por día */}
+      {groupedByDay.length === 0 ? (
         <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center space-y-2">
           <History className="h-10 w-10 text-slate-300 mx-auto" />
           <h3 className="font-extrabold text-slate-800">
-            {loading ? 'Cargando bitácora...' : 'Aún no hay movimientos registrados'}
+            {loading ? 'Cargando bitácora...' : 'No hay movimientos para los filtros seleccionados'}
           </h3>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-            A partir de ahora, cada cambio en Cartas Descriptivas, Calendarios, Inscripciones,
-            Evaluaciones, Pendientes y Avisos quedará registrado automáticamente aquí.
+            Cada cambio en Cartas Descriptivas, Calendarios, Inscripciones, Evaluaciones,
+            Pendientes y Avisos queda registrado automáticamente aquí por día.
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {filteredLogs.map((log) => (
-            <div
-              key={log.id}
-              className="rounded-2xl bg-white border border-slate-200 p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${getActionBadgeStyle(
-                      log.action
-                    )}`}
-                  >
-                    {log.action}
-                  </span>
-                  <span className="rounded-full bg-pastoral/10 text-pastoral px-2.5 py-0.5 text-[10px] font-extrabold">
-                    {log.module}
-                  </span>
-                  {log.plantel && (
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                        PLANTEL_BADGE_STYLES[log.plantel] || PLANTEL_BADGE_STYLES.General
-                      }`}
-                    >
-                      {log.plantel}
+        <div className="space-y-5">
+          {groupedByDay.map((dayGroup) => {
+            const isCollapsed = Boolean(collapsedDays[dayGroup.dateKey]);
+            return (
+              <section key={dayGroup.dateKey} className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedDays((prev) => ({
+                      ...prev,
+                      [dayGroup.dateKey]: !prev[dayGroup.dateKey],
+                    }))
+                  }
+                  className="w-full flex items-center justify-between gap-2 rounded-2xl bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200 px-4 py-2.5 text-left transition-colors"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <CalendarDays className="h-4 w-4 text-pastoral shrink-0" />
+                    {dayGroup.tag && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          dayGroup.tag === 'Hoy'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-pastoral text-white'
+                        }`}
+                      >
+                        {dayGroup.tag}
+                      </span>
+                    )}
+                    <span className="text-xs sm:text-sm font-black text-slate-800 truncate">
+                      {dayGroup.label}
                     </span>
-                  )}
-                </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-600">
+                      {dayGroup.items.length}{' '}
+                      {dayGroup.items.length === 1 ? 'movimiento' : 'movimientos'}
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-500 transition-transform ${
+                        isCollapsed ? '-rotate-90' : ''
+                      }`}
+                    />
+                  </div>
+                </button>
 
-                <div className="text-sm font-extrabold text-slate-900">
-                  {log.targetTitle || 'Actualización del sistema'}
-                </div>
+                {!isCollapsed && (
+                  <div className="space-y-2 pl-0 sm:pl-3 border-l-0 sm:border-l-2 sm:border-pastoral/20">
+                    {dayGroup.items.map((log) => (
+                      <div
+                        key={log.id}
+                        className="rounded-2xl bg-white border border-slate-200 p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${getActionBadgeStyle(
+                                log.action
+                              )}`}
+                            >
+                              {log.action}
+                            </span>
+                            <span className="rounded-full bg-pastoral/10 text-pastoral px-2.5 py-0.5 text-[10px] font-extrabold">
+                              {log.module}
+                            </span>
+                            {log.plantel && (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                  PLANTEL_BADGE_STYLES[log.plantel] || PLANTEL_BADGE_STYLES.General
+                                }`}
+                              >
+                                {log.plantel}
+                              </span>
+                            )}
+                          </div>
 
-                {log.details && (
-                  <p className="text-xs text-slate-600 leading-relaxed">{log.details}</p>
+                          <div className="text-sm font-extrabold text-slate-900">
+                            {log.targetTitle || 'Actualización del sistema'}
+                          </div>
+
+                          {log.details && (
+                            <p className="text-xs text-slate-600 leading-relaxed">{log.details}</p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-0.5">
+                            <span className="inline-flex items-center gap-1 font-bold text-slate-700">
+                              <User className="h-3.5 w-3.5 text-pastoral" />
+                              {log.actorName}
+                            </span>
+                            {log.actorRole && <span>· {log.actorRole}</span>}
+                          </div>
+                        </div>
+
+                        <div className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1 shrink-0 self-start sm:self-center">
+                          <Clock className="h-3.5 w-3.5 text-pastoral" />
+                          <span>{formatTimeOnly(log.createdAt)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
-
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 pt-0.5">
-                  <span className="inline-flex items-center gap-1 font-bold text-slate-700">
-                    <User className="h-3.5 w-3.5 text-pastoral" />
-                    {log.actorName}
-                  </span>
-                  {log.actorRole && <span>· {log.actorRole}</span>}
-                </div>
-              </div>
-
-              <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 shrink-0">
-                <Clock className="h-3.5 w-3.5" />
-                <span>{formatDateTime(log.createdAt)}</span>
-              </div>
-            </div>
-          ))}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

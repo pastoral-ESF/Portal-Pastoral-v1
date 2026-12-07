@@ -10,6 +10,8 @@ const ASSOCIATION_LOGO_RULES = [
   { pattern: /coro/, src: '/logos/mjs/coros.png' },
   { pattern: /realsa|representantes/, src: '/logos/mjs/realsa.png' },
   { pattern: /grumis/, src: '/logos/mjs/grumis.png' },
+  { pattern: /forofos/, src: '/logos/mjs/forofos.png' },
+  { pattern: /\becos\b/, src: '/logos/mjs/ecos.png' },
   { pattern: /\bcjdb\b|centro juvenil/, src: '/logos/mjs/cjdb.png' },
 ];
 

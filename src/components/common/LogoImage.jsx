@@ -8,7 +8,7 @@ export function LogoImage({ type = 'pastoral', className = 'h-10 w-auto', alt })
   const src =
     type === 'esfer' ? `${baseUrl}assets/logo-esfer.png` : `${baseUrl}assets/logo-pastoral.png`;
   const defaultAlt =
-    type === 'esfer' ? 'Colegio ESFER Salesianos' : 'Pastoral ESFER Salesianos';
+    type === 'esfer' ? 'ESFER Salesianos' : 'Pastoral ESFER Salesianos';
 
   if (hasError) {
     return (

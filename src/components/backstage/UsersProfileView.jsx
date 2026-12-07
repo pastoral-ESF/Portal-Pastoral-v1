@@ -16,6 +16,7 @@ import {
   isFullAdminRole,
 } from '../../constants/config';
 import { authService } from '../../services/authService';
+import { MJS_DIRECTORY_ASSOCIATIONS } from '../../services/mjsDirectoryService';
 
 export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast }) {
   const [myForm, setMyForm] = useState({
@@ -95,6 +96,7 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
         name: userRow.name,
         plantel: userRow.plantel,
         role: userRow.role,
+        mjsAssociations: Array.isArray(userRow.mjsAssociations) ? userRow.mjsAssociations : [],
       });
       if (userRow.uid === currentUser?.uid) {
         onCurrentUserUpdated({
@@ -102,6 +104,7 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
           name: userRow.name,
           plantel: userRow.plantel,
           role: userRow.role,
+          mjsAssociations: Array.isArray(userRow.mjsAssociations) ? userRow.mjsAssociations : [],
         });
       }
       if (onToast) onToast(`Perfil de ${userRow.name || userRow.email} actualizado`);
@@ -304,6 +307,41 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
                     <span>{savingUid === u.uid ? '...' : 'Guardar'}</span>
                   </button>
                 </div>
+
+                {u.role === ROLES.ANIMADOR && (
+                  <div className="md:col-span-12 pt-2 border-t border-slate-200/70 space-y-1.5">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                      Asociación(es) MJS asignadas (para filtrar su Planeador de Sesiones):
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {MJS_DIRECTORY_ASSOCIATIONS.map((assoc) => {
+                        const list = Array.isArray(u.mjsAssociations) ? u.mjsAssociations : [];
+                        const active = list.includes(assoc);
+                        return (
+                          <button
+                            key={assoc}
+                            type="button"
+                            onClick={() =>
+                              updateRowField(
+                                u.uid,
+                                'mjsAssociations',
+                                active ? list.filter((a) => a !== assoc) : [...list, assoc]
+                              )
+                            }
+                            className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold transition-colors ${
+                              active
+                                ? 'bg-pastoral border-pastoral text-white'
+                                : 'bg-white border-slate-200 text-slate-600 hover:border-pastoral/40'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}
+                            {assoc}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
 

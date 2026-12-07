@@ -105,13 +105,13 @@ export const BACKSTAGE_TABS = [
     id: 'bitacora',
     label: 'Bitácora',
     icon: History,
-    roles: [...PASTORAL_TEAM, ROLES.ANIMADOR],
+    roles: FULL_ADMINS,
   },
   {
     id: 'perfil',
     label: 'Perfil y Usuarios',
     icon: UserCog,
-    roles: [...PASTORAL_TEAM, ROLES.ANIMADOR],
+    roles: FULL_ADMINS,
   },
 ];
 

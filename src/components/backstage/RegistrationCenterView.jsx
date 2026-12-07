@@ -17,20 +17,26 @@ import {
   Users,
   Sparkles,
   Lock,
+  ScanLine,
+  X,
 } from 'lucide-react';
 import {
   registrationService,
+  buildPublicPassLink,
   REGISTRATION_LEVEL_OPTIONS,
   REGISTRATION_MJS_OPTIONS,
 } from '../../services/registrationService';
+import { automationService } from '../../services/automationService';
 import { authService } from '../../services/authService';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { Modal } from '../common/Modal';
+import { AccessPassScannerModal } from './AccessPassScannerModal';
 
 export function RegistrationCenterView({
   unifiedEvents = [],
   customRegistrations = [],
   eventRegistrationConfigs = {},
+  portalSettings = null,
   initialEventId = '',
   onClearInitialEvent,
   canManageAll = false,
@@ -44,7 +50,7 @@ export function RegistrationCenterView({
 }) {
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [eventFilter, setEventFilter] = useState(initialEventId || 'Todos');
+  const [eventFilter, setEventFilter] = useState(initialEventId || '');
   const [plantelFilter, setPlantelFilter] = useState(restrictedPlantel || 'Todos');
   const [levelFilter, setLevelFilter] = useState('Todos');
   const [mjsFilter, setMjsFilter] = useState('Todos');
@@ -56,6 +62,9 @@ export function RegistrationCenterView({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deletingEvent, setDeletingEvent] = useState(false);
+
+  // Modal Escáner de Control de Acceso en Puerta
+  const [scannerTarget, setScannerTarget] = useState(null); // { event, config }
 
   // Modal para crear Inscripción Libre / Institucional (sin calendario)
   const [newOpen, setNewOpen] = useState(false);
@@ -155,6 +164,7 @@ export function RegistrationCenterView({
   }, [configuredEvents, scopedRegistrations]);
 
   const filteredRegistrations = useMemo(() => {
+    if (!eventFilter) return [];
     const q = searchQuery.trim().toLowerCase();
     const selectedEvObj =
       eventFilter !== 'Todos' ? configuredEvents.find((e) => e.id === eventFilter) : null;
@@ -169,11 +179,24 @@ export function RegistrationCenterView({
       if (levelFilter !== 'Todos' && r.level !== levelFilter) return false;
       if (mjsFilter !== 'Todos' && r.mjsGroup !== mjsFilter) return false;
       if (q) {
-        const hay = [r.fullName, r.gradeGroup, r.phone, r.email, r.mjsGroup, r.eventTitle]
+        const normQ = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const hay = [
+          r.fullName,
+          r.studentName,
+          r.passCode,
+          r.visitorType,
+          r.gradeGroup,
+          r.phone,
+          r.email,
+          r.mjsGroup,
+          r.eventTitle,
+        ]
           .filter(Boolean)
           .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        if (!hay.includes(normQ)) return false;
       }
       return true;
     });
@@ -303,6 +326,12 @@ export function RegistrationCenterView({
       'Asistió',
       'Permiso firmado',
       'Cuota / Pago',
+      'Folio Pase',
+      'Tipo Visitante',
+      'Alumno',
+      'Parentesco',
+      'Eventos Autorizados',
+      'Estatus Aprobación',
       'Respuestas extra',
     ];
     const rows = filteredRegistrations.map((r) => {
@@ -328,6 +357,12 @@ export function RegistrationCenterView({
         r.attended ? 'Sí' : 'No',
         r.permissionSigned ? 'Sí' : 'No',
         r.paid ? 'Sí' : 'No',
+        r.passCode || '',
+        r.visitorType || '',
+        r.studentName || '',
+        r.visitorRelationship || '',
+        (r.allowedSessionLabels || []).join(' | '),
+        r.approvalStatus || '',
         extras,
       ]
         .map((v) => `"${String(v).replace(/"/g, '""')}"`)
@@ -344,6 +379,78 @@ export function RegistrationCenterView({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     if (onToast) onToast('Lista exportada a CSV para Excel');
+  };
+
+  const pendingApprovalPasses = useMemo(() => {
+    const source = eventFilter ? filteredRegistrations : scopedRegistrations;
+    return source.filter((r) => r.approvalStatus === 'pending');
+  }, [eventFilter, filteredRegistrations, scopedRegistrations]);
+
+  const passesByStudent = useMemo(() => {
+    const map = new Map();
+    filteredRegistrations.forEach((r) => {
+      if (!r.isAccessPass || !r.studentName || r.approvalStatus === 'rejected') return;
+      const key =
+        r.studentValidationKey ||
+        `${String(r.studentName).trim().toLowerCase()}|${String(r.plantel || '').trim().toLowerCase()}`;
+      if (!map.has(key)) {
+        const cfg = eventRegistrationConfigs[r.eventId];
+        map.set(key, {
+          key,
+          studentName: r.studentName,
+          plantel: r.plantel || '',
+          gradeGroup: r.gradeGroup || '',
+          maxPasses: Number(cfg?.accessPass?.maxPassesPerStudent || 0),
+          passes: [],
+        });
+      }
+      map.get(key).passes.push(r);
+    });
+    return Array.from(map.values()).sort(
+      (a, b) => b.passes.length - a.passes.length || a.studentName.localeCompare(b.studentName)
+    );
+  }, [filteredRegistrations, eventRegistrationConfigs]);
+
+  const handleSetPassApproval = async (reg, nextStatus) => {
+    setUpdatingId(reg.id);
+    try {
+      await registrationService.updateRegistration(reg.id, { approvalStatus: nextStatus });
+      setRegistrations((prev) =>
+        prev.map((r) => (r.id === reg.id ? { ...r, approvalStatus: nextStatus } : r))
+      );
+
+      if (nextStatus === 'approved') {
+        const passUrl = buildPublicPassLink(reg.id);
+        let emailSent = false;
+        if (reg.email && automationService.isConfigured(portalSettings)) {
+          try {
+            await automationService.sendRegistrationConfirmation(portalSettings, {
+              eventTitle: `${reg.eventTitle || 'Evento ESFER'} · ¡Pase Aprobado! (${reg.passCode || ''})`,
+              eventDate: reg.eventDate || '',
+              eventLocation: `Descarga tu Pase Digital con QR aquí: ${passUrl}`,
+              fullName: reg.fullName || '',
+              email: reg.email,
+              plantel: reg.plantel || '',
+            });
+            emailSent = true;
+          } catch (mailErr) {
+            console.warn('No se pudo enviar correo de aprobación del pase:', mailErr);
+          }
+        }
+        onToast?.(
+          emailSent
+            ? `Pase de ${reg.fullName} aprobado y enviado por correo a ${reg.email}`
+            : `Pase de ${reg.fullName} aprobado (${reg.passCode || ''})`,
+          'success'
+        );
+      } else {
+        onToast?.(`Pase de ${reg.fullName} rechazado`, 'info');
+      }
+    } catch {
+      onToast?.('No se pudo actualizar el estatus del pase.', 'error');
+    } finally {
+      setUpdatingId('');
+    }
   };
 
   const handlePrintList = () => {
@@ -394,6 +501,87 @@ export function RegistrationCenterView({
         )}
       </div>
 
+      {/* Bandeja de Pases Pendientes de Aprobación (exalumnos o excepciones manuales) */}
+      {pendingApprovalPasses.length > 0 && (
+        <section className="rounded-3xl bg-amber-50/80 border-2 border-amber-300 p-4 sm:p-5 shadow-card space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-amber-950 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+                <span>Pases pendientes de aprobación ({pendingApprovalPasses.length})</span>
+              </h2>
+              <p className="text-xs text-amber-900/80">
+                Mientras no se aprueben, el Escáner de Puerta los bloqueará automáticamente.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {pendingApprovalPasses.map((r) => (
+              <div
+                key={r.id}
+                className="rounded-2xl bg-white border border-amber-200 p-3.5 space-y-2.5 shadow-xs"
+              >
+                <div className="flex items-start gap-2.5">
+                  {r.photoDataUrl && (
+                    <img
+                      src={r.photoDataUrl}
+                      alt={r.fullName}
+                      className="h-12 w-12 rounded-xl object-cover shrink-0 border border-amber-200"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="rounded-full bg-amber-100 text-amber-900 px-2 py-0.5 text-[10px] font-black">
+                        {r.visitorType || r.audience}
+                      </span>
+                      {r.passCode && (
+                        <span className="text-[10px] font-mono font-bold text-slate-500">
+                          {r.passCode}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-black text-slate-900 truncate mt-0.5">
+                      {r.fullName}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {r.studentName
+                        ? `${r.visitorRelationship || 'Familiar'} de ${r.studentName} (${r.plantel} ${r.gradeGroup || ''})`
+                        : r.alumniGeneration
+                          ? `Gen. ${r.alumniGeneration} · ${r.plantel}`
+                          : r.plantel}
+                    </div>
+                    {r.reviewReason && (
+                      <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+                        <AlertTriangle className="h-3 w-3 shrink-0" />
+                        <span>{r.reviewReason}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={updatingId === r.id}
+                    onClick={() => handleSetPassApproval(r, 'approved')}
+                    className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold py-1.5"
+                  >
+                    ✓ Aprobar pase
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingId === r.id}
+                    onClick={() => handleSetPassApproval(r, 'rejected')}
+                    className="rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold px-3 py-1.5 transition-colors"
+                  >
+                    Rechazar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Eventos con inscripción configurada */}
       {configuredEvents.length > 0 && (
         <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-card space-y-3">
@@ -432,7 +620,10 @@ export function RegistrationCenterView({
                 >
                   <button
                     type="button"
-                    onClick={() => setEventFilter(isSelected ? 'Todos' : ev.id)}
+                    onClick={() => {
+                      setEventFilter(isSelected ? '' : ev.id);
+                      setSearchQuery('');
+                    }}
                     className="text-left min-w-0"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -466,17 +657,29 @@ export function RegistrationCenterView({
                     )}
                   </button>
 
-                  <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70">
-                    {onOpenRegistration && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenRegistration(ev)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold"
-                      >
-                        <QrCode className="h-3.5 w-3.5" />
-                        <span>Configurar / QR</span>
-                      </button>
-                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {onOpenRegistration && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRegistration(ev)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          <span>Configurar / QR</span>
+                        </button>
+                      )}
+                      {cfg?.accessPass?.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => setScannerTarget({ event: ev, config: cfg })}
+                          className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs"
+                        >
+                          <ScanLine className="h-3.5 w-3.5" />
+                          <span>Escáner Puerta</span>
+                        </button>
+                      )}
+                    </div>
                     {canManageAll && (
                       <button
                         type="button"
@@ -494,6 +697,79 @@ export function RegistrationCenterView({
                     )}
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Resumen de Pases por Alumno */}
+      {passesByStudent.length > 0 && (
+        <section className="rounded-3xl bg-white border border-indigo-200 p-4 sm:p-5 shadow-card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-pastoral-deep flex items-center gap-2">
+                <Users className="h-4 w-4 text-pastoral" />
+                <span>Control de Pases por Alumno ({passesByStudent.length} alumno(s))</span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Haz clic en cualquier alumno para filtrar sus pases familiares en la lista de abajo.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+            {passesByStudent.map((group) => {
+              const atLimit = group.maxPasses > 0 && group.passes.length >= group.maxPasses;
+              return (
+                <button
+                  key={group.key}
+                  type="button"
+                  onClick={() => setSearchQuery(group.studentName)}
+                  className={`text-left rounded-2xl border p-3 space-y-2 transition-all hover:border-pastoral ${
+                    atLimit
+                      ? 'bg-amber-50/70 border-amber-300'
+                      : 'bg-slate-50/70 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 truncate">
+                        {group.studentName}
+                      </div>
+                      <div className="text-[10px] font-bold text-slate-500">
+                        {[group.plantel, group.gradeGroup].filter(Boolean).join(' · ')}
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
+                        atLimit
+                          ? 'bg-amber-500 text-white'
+                          : 'bg-pastoral/10 text-pastoral-deep'
+                      }`}
+                    >
+                      {group.maxPasses > 0
+                        ? `${group.passes.length} / ${group.maxPasses} pases`
+                        : `${group.passes.length} pase(s)`}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {group.passes.map((p) => (
+                      <span
+                        key={p.id}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold border ${
+                          p.attended
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {p.attended ? '✓ ' : ''}
+                        {p.visitorRelationship ? `${p.visitorRelationship}: ` : ''}
+                        {p.fullName}
+                      </span>
+                    ))}
+                  </div>
+                </button>
               );
             })}
           </div>
@@ -533,12 +809,24 @@ export function RegistrationCenterView({
           <div className="relative flex-1 min-w-[220px]">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
+              name="pastoral-reg-search"
+              autoComplete="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nombre, grupo, teléfono o asociación..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white pl-9 pr-3 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
+              placeholder="Buscar por nombre, alumno, folio, grupo o teléfono..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white pl-9 pr-8 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 p-0.5 rounded-md"
+                title="Limpiar búsqueda"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -580,7 +868,8 @@ export function RegistrationCenterView({
             onChange={(e) => setEventFilter(e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 max-w-xs"
           >
-            <option value="Todos">Evento: Todos</option>
+            <option value="">Selecciona un evento...</option>
+            <option value="Todos">Evento: Todos (consolidado)</option>
             {distinctEvents.map((ev) => (
               <option key={ev.id} value={ev.id}>
                 {ev.title}
@@ -632,7 +921,18 @@ export function RegistrationCenterView({
       </div>
 
       {/* Lista de inscritos y pase de lista en vivo */}
-      {filteredRegistrations.length === 0 ? (
+      {!eventFilter ? (
+        <div className="rounded-3xl bg-white border border-dashed border-slate-300 p-10 text-center space-y-2">
+          <ClipboardList className="h-10 w-10 text-pastoral/50 mx-auto" />
+          <h3 className="font-extrabold text-slate-800">
+            Selecciona una actividad arriba para ver sus inscritos
+          </h3>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+            Haz clic en cualquiera de las tarjetas de <strong>Eventos con Registro Configurado</strong>{' '}
+            para consultar su lista, pasar asistencia, revisar pases por alumno o exportar a Excel.
+          </p>
+        </div>
+      ) : filteredRegistrations.length === 0 ? (
         <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center space-y-2">
           <ClipboardList className="h-10 w-10 text-slate-300 mx-auto" />
           <h3 className="font-extrabold text-slate-800">Sin inscripciones registradas aún</h3>
@@ -732,6 +1032,18 @@ export function RegistrationCenterView({
 
               {/* Controles de pase de lista en vivo */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {reg.isAccessPass && reg.approvalStatus !== 'rejected' && (
+                  <a
+                    href={buildPublicPassLink(reg.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 px-3 py-2 text-xs font-extrabold transition-colors"
+                    title="Abrir o copiar enlace del Pase Digital"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>Ver Pase</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   disabled={updatingId === `${reg.id}-attended`}
@@ -946,6 +1258,30 @@ export function RegistrationCenterView({
           </div>
         </form>
       </Modal>
+
+      {/* Modal Escáner de Control de Acceso en Puerta */}
+      <AccessPassScannerModal
+        open={Boolean(scannerTarget)}
+        onClose={() => setScannerTarget(null)}
+        event={scannerTarget?.event}
+        config={scannerTarget?.config}
+        registrations={
+          scannerTarget
+            ? registrations.filter(
+                (r) =>
+                  r.eventId === scannerTarget.event.id ||
+                  (scannerTarget.event.linkedQuickEventId &&
+                    r.eventId === scannerTarget.event.linkedQuickEventId)
+              )
+            : []
+        }
+        onRegistrationUpdated={(updated) => {
+          setRegistrations((prev) =>
+            prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
+          );
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

@@ -25,6 +25,8 @@ import {
   ShieldAlert,
   HeartPulse,
   ShieldCheck,
+  Image as ImageIcon,
+  KeyRound,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { LogoImage } from '../common/LogoImage';
@@ -41,6 +43,7 @@ import {
 import { registrationService } from '../../services/registrationService';
 import { buildQrImageUrl } from '../../services/evaluationService';
 import { MjsStudyPanel } from './MjsStudyPanel';
+import { MjsBirthdayCardModal } from './MjsBirthdayCardModal';
 import { DEFAULT_MJS_PRIVACY_TEXT } from '../public/PublicMjsDirectoryFormView';
 
 const MONTH_NAMES = [
@@ -109,6 +112,7 @@ const EMPTY_MEMBER_FORM = {
   phone: '',
   email: '',
   emergencyContactName: '',
+  emergencyContactRelationship: '',
   emergencyContactPhone: '',
   allergies: '',
   photoDataUrl: '',
@@ -148,6 +152,7 @@ export function MjsManagementView({
 
   // Filtro Ficha de Cumpleaños
   const [birthdayMonth, setBirthdayMonth] = useState(() => new Date().getMonth() + 1); // 1..12 o 0 (todos)
+  const [birthdayCardMember, setBirthdayCardMember] = useState(null);
 
   // Configuración del Aviso de Privacidad del Directorio
   const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
@@ -159,6 +164,7 @@ export function MjsManagementView({
   // Modal Agregar / Editar miembro y Proyector QR
   const [editingMember, setEditingMember] = useState(null);
   const [savingMember, setSavingMember] = useState(false);
+  const [togglingAccessId, setTogglingAccessId] = useState('');
   const [processingPhoto, setProcessingPhoto] = useState(false);
   const [projectorOpen, setProjectorOpen] = useState(false);
   const modalPhotoInputRef = useRef(null);
@@ -370,6 +376,7 @@ export function MjsManagementView({
         phone: editingMember.phone.trim(),
         email: editingMember.email.trim(),
         emergencyContactName: (editingMember.emergencyContactName || '').trim(),
+        emergencyContactRelationship: (editingMember.emergencyContactRelationship || '').trim(),
         emergencyContactPhone: (editingMember.emergencyContactPhone || '').trim(),
         allergies: (editingMember.allergies || '').trim(),
         photoDataUrl: editingMember.photoDataUrl || '',
@@ -402,6 +409,34 @@ export function MjsManagementView({
     }
   };
 
+  const handleToggleAnimatorAccess = async (member) => {
+    if (!member.email || !member.email.includes('@')) {
+      onToast?.(
+        'Primero agrega un correo electrónico (Gmail o personal) editando la ficha de este integrante.',
+        'error'
+      );
+      return;
+    }
+    const nextAuth = !member.appAccessAuthorized;
+    setTogglingAccessId(member.id);
+    try {
+      await mjsDirectoryService.setAnimatorAppAccess(member, nextAuth);
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, appAccessAuthorized: nextAuth } : m))
+      );
+      onToast?.(
+        nextAuth
+          ? `Acceso a la app autorizado para ${member.fullName}. Ya puede activar su cuenta con ${member.email}.`
+          : `Acceso a la app revocado para ${member.fullName}.`,
+        nextAuth ? 'success' : 'info'
+      );
+    } catch (err) {
+      onToast?.(err?.message || 'No se pudo actualizar el acceso.', 'error');
+    } finally {
+      setTogglingAccessId('');
+    }
+  };
+
   const exportCsv = () => {
     const isBday = subTab === 'cumpleanos';
     const list = isBday ? birthdayList : filteredMembers;
@@ -417,6 +452,7 @@ export function MjsManagementView({
       'Teléfono',
       'Correo',
       'Contacto de Emergencia',
+      'Parentesco Emergencia',
       'Teléfono de Emergencia',
       'Alergias / Cuidados Especiales',
       'Eventos Participados',
@@ -435,6 +471,7 @@ export function MjsManagementView({
         m.phone || '',
         m.email || '',
         m.emergencyContactName || '',
+        m.emergencyContactRelationship || '',
         m.emergencyContactPhone || '',
         m.allergies || '',
         evs,
@@ -852,7 +889,12 @@ export function MjsManagementView({
                               <ShieldAlert className="h-3 w-3 text-rose-600 shrink-0" />
                               Emergencia:
                             </span>
-                            <span className="font-semibold">{m.emergencyContactName || '—'}</span>
+                            <span className="font-semibold">
+                              {m.emergencyContactName || '—'}
+                              {m.emergencyContactRelationship
+                                ? ` (${m.emergencyContactRelationship})`
+                                : ''}
+                            </span>
                             {m.emergencyContactPhone && (
                               <a
                                 href={`tel:${String(m.emergencyContactPhone).replace(/\D/g, '')}`}
@@ -874,6 +916,50 @@ export function MjsManagementView({
                         )}
                       </div>
                     )}
+
+                    {/* Control de acceso a la App para Animadores MJS */}
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={togglingAccessId === m.id}
+                        onClick={() => handleToggleAnimatorAccess(m)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition-colors ${
+                          m.appAccessAuthorized
+                            ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200'
+                            : 'bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 border border-slate-200'
+                        }`}
+                        title={
+                          m.email
+                            ? m.appAccessAuthorized
+                              ? 'Clic para revocar autorización de acceso'
+                              : 'Autorizar a este correo para activar su cuenta de Animador MJS'
+                            : 'Agrega primero un correo electrónico en Editar'
+                        }
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        <span>
+                          {togglingAccessId === m.id
+                            ? 'Actualizando...'
+                            : m.appAccessAuthorized
+                              ? '✓ Acceso App Autorizado'
+                              : 'Autorizar acceso App'}
+                        </span>
+                      </button>
+
+                      {m.appAccessAuthorized && waDigits && (
+                        <a
+                          href={`https://wa.me/${waDigits}?text=${encodeURIComponent(
+                            `¡Hola ${m.firstName}! 👋 Ya autorizamos tu acceso como Animador MJS al Portal Pastoral ESFER.\n\n1. Entra a: ${window.location.origin}\n2. Selecciona "Animador MJS"\n3. Toca "Activar mi cuenta", escribe tu correo ${m.email} e inventa una contraseña nueva solo para esta app (no uses la de tu Gmail).\n\n¡Ahí encontrarás el Repositorio y el Planeador de Sesiones de tu asociación!`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white px-2.5 py-1.5 text-[11px] font-extrabold transition-colors"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>Enviar instrucciones</span>
+                        </a>
+                      )}
+                    </div>
 
                     {/* Eventos participados (cruce automático con Inscripciones) */}
                     {participated.length > 0 && (
@@ -1052,17 +1138,27 @@ export function MjsManagementView({
                       ))}
                     </div>
 
-                    {congratsUrl && (
-                      <a
-                        href={congratsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold text-xs py-2 transition-colors"
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setBirthdayCardMember(m)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs py-2 px-3 transition-colors"
                       >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span>Felicitar por WhatsApp</span>
-                      </a>
-                    )}
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>Crear tarjeta</span>
+                      </button>
+                      {congratsUrl && (
+                        <a
+                          href={congratsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold text-xs py-2 px-3 transition-colors"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -1300,10 +1396,10 @@ export function MjsManagementView({
                 <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
                 <span>Contacto de emergencia y salud</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
-                    Nombre y parentesco
+                    Nombre completo
                   </label>
                   <input
                     type="text"
@@ -1311,7 +1407,24 @@ export function MjsManagementView({
                     onChange={(e) =>
                       setEditingMember((p) => ({ ...p, emergencyContactName: e.target.value }))
                     }
-                    placeholder="Ej. Laura López (Mamá)"
+                    placeholder="Ej. Laura López"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 uppercase mb-1">
+                    Parentesco
+                  </label>
+                  <input
+                    type="text"
+                    value={editingMember.emergencyContactRelationship || ''}
+                    onChange={(e) =>
+                      setEditingMember((p) => ({
+                        ...p,
+                        emergencyContactRelationship: e.target.value,
+                      }))
+                    }
+                    placeholder="Ej. Mamá, Papá, Tutor"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                   />
                 </div>
@@ -1438,6 +1551,14 @@ export function MjsManagementView({
           </div>
         </div>
       </Modal>
+
+      {/* Ventana flotante: Generador de Tarjeta de Cumpleaños */}
+      <MjsBirthdayCardModal
+        open={Boolean(birthdayCardMember)}
+        onClose={() => setBirthdayCardMember(null)}
+        member={birthdayCardMember}
+        onToast={onToast}
+      />
 
       {/* Proyector QR en pantalla completa */}
       {projectorOpen && (

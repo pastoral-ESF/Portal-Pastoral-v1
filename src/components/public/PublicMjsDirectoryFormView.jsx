@@ -53,6 +53,8 @@ export function PublicMjsDirectoryFormView({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [emergencyContactName, setEmergencyContactName] = useState('');
+  const [emergencyContactRelationship, setEmergencyContactRelationship] = useState('');
+  const [emergencyContactCustomRel, setEmergencyContactCustomRel] = useState('');
   const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
   const [allergies, setAllergies] = useState('');
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -128,8 +130,26 @@ export function PublicMjsDirectoryFormView({
       );
       return;
     }
-    if (!emergencyContactName.trim() || !emergencyContactPhone.trim()) {
-      setError('Por favor indica el nombre y teléfono de un contacto de emergencia.');
+    const finalRelationship =
+      emergencyContactRelationship === 'Otro'
+        ? emergencyContactCustomRel.trim()
+        : emergencyContactRelationship;
+    if (!emergencyContactName.trim()) {
+      setError('Por favor escribe el nombre completo de tu contacto de emergencia.');
+      return;
+    }
+    if (!finalRelationship) {
+      setError('Por favor indica el parentesco de tu contacto de emergencia.');
+      return;
+    }
+    if (!emergencyContactPhone.trim()) {
+      setError('Por favor escribe el teléfono de tu contacto de emergencia.');
+      return;
+    }
+    if (!allergies.trim()) {
+      setError(
+        'Por favor indica tus alergias o cuidados especiales (si no tienes, escribe "Ninguna").'
+      );
       return;
     }
     if (privacyEnabled && !privacyAccepted) {
@@ -150,6 +170,7 @@ export function PublicMjsDirectoryFormView({
         phone: phone.trim(),
         email: email.trim(),
         emergencyContactName: emergencyContactName.trim(),
+        emergencyContactRelationship: finalRelationship,
         emergencyContactPhone: emergencyContactPhone.trim(),
         allergies: allergies.trim(),
         ...(privacyEnabled ? { privacyAcceptedAt: new Date().toISOString() } : {}),
@@ -245,6 +266,8 @@ export function PublicMjsDirectoryFormView({
                 setPhone('');
                 setEmail('');
                 setEmergencyContactName('');
+                setEmergencyContactRelationship('');
+                setEmergencyContactCustomRel('');
                 setEmergencyContactPhone('');
                 setAllergies('');
                 setPrivacyAccepted(false);
@@ -558,25 +581,45 @@ export function PublicMjsDirectoryFormView({
             </div>
           </div>
 
-          {/* Contacto de emergencia y salud */}
+          {/* Contacto de emergencia y salud (obligatorios) */}
           <div className="rounded-2xl bg-rose-50/50 border border-rose-200/70 p-4 space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-black text-rose-800 uppercase">
               <ShieldAlert className="h-4 w-4 text-rose-600" />
-              <span>Contacto de Emergencia y Cuidados Especiales</span>
+              <span>Contacto de Emergencia y Cuidados Especiales *</span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-extrabold text-slate-700 uppercase">
-                  Nombre y parentesco *
+                  Nombre completo *
                 </label>
                 <input
                   type="text"
                   required
                   value={emergencyContactName}
                   onChange={(e) => setEmergencyContactName(e.target.value)}
-                  placeholder="Ej. Laura López (Mamá)"
+                  placeholder="Ej. Laura López"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300/40 focus:border-rose-400"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Parentesco *
+                </label>
+                <select
+                  required
+                  value={emergencyContactRelationship}
+                  onChange={(e) => setEmergencyContactRelationship(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300/40 focus:border-rose-400"
+                >
+                  <option value="">Selecciona...</option>
+                  <option value="Mamá">Mamá</option>
+                  <option value="Papá">Papá</option>
+                  <option value="Tutor(a)">Tutor(a)</option>
+                  <option value="Hermano(a)">Hermano(a)</option>
+                  <option value="Abuelo(a)">Abuelo(a)</option>
+                  <option value="Tío(a)">Tío(a)</option>
+                  <option value="Otro">Otro</option>
+                </select>
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-extrabold text-slate-700 uppercase">
@@ -592,16 +635,40 @@ export function PublicMjsDirectoryFormView({
                 />
               </div>
             </div>
+
+            {emergencyContactRelationship === 'Otro' && (
+              <div className="space-y-1">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Especifica el parentesco *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={emergencyContactCustomRel}
+                  onChange={(e) => setEmergencyContactCustomRel(e.target.value)}
+                  placeholder="Ej. Padrino, Primo, Cuidador..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300/40 focus:border-rose-400"
+                />
+              </div>
+            )}
+
             <div className="space-y-1">
-              <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 uppercase">
-                <HeartPulse className="h-3.5 w-3.5 text-rose-600" />
-                <span>
-                  Alergias o cuidados especiales{' '}
-                  <span className="text-slate-400 font-normal normal-case">(opcional)</span>
-                </span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 uppercase">
+                  <HeartPulse className="h-3.5 w-3.5 text-rose-600" />
+                  <span>Alergias o cuidados especiales *</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setAllergies('Ninguna')}
+                  className="rounded-lg bg-white border border-rose-200 hover:bg-rose-100 text-rose-700 px-2.5 py-0.5 text-[11px] font-extrabold transition-colors"
+                >
+                  Marcar “Ninguna”
+                </button>
+              </div>
               <textarea
                 rows={2}
+                required
                 value={allergies}
                 onChange={(e) => setAllergies(e.target.value)}
                 placeholder="Ej. Alergia a la penicilina, asma, medicamento que toma, o escribe 'Ninguna'"

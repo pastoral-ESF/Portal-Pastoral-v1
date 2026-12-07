@@ -762,6 +762,21 @@ export function PortalContentEditorView({
 
             <div>
               <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Mensaje del banner · Concurso Don Bosco 2027
+              </label>
+              <textarea
+                rows={2}
+                value={settingsDraft.donBoscoContestMessage || ''}
+                onChange={(e) =>
+                  setSettingsDraft({ ...settingsDraft, donBoscoContestMessage: e.target.value })
+                }
+                placeholder="Prepárate para el Concurso Don Bosco, estudia según tu categoría y que María Auxiliadora te acompañe."
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
                 VAFEJE · Etiqueta superior (ej. Próximamente / Inscripciones Abiertas)
               </label>
               <input

@@ -17,10 +17,12 @@ service cloud.firestore {
       allow update, delete: if request.auth != null;
     }
 
-    // Inscripciones y Pase de Lista de Eventos (registro público sin sesión; pase de lista/borrado solo equipo autenticado)
+    // Inscripciones y Pase de Lista de Eventos (registro público sin sesión; check-in en puerta limitado a campos de asistencia; edición completa/borrado solo equipo autenticado)
     match /registrations/{regId} {
       allow create, read: if true;
-      allow update, delete: if request.auth != null;
+      allow update: if request.auth != null
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'checkIns', 'updatedAt']);
+      allow delete: if request.auth != null;
     }
 
     // Estudio Marco Formativo (envío del personal sin sesión; consulta y borrado de pruebas por equipo autenticado)
@@ -39,6 +41,23 @@ service cloud.firestore {
     match /mjsStudyResponses/{respId} {
       allow create: if true;
       allow read, update, delete: if request.auth != null;
+    }
+
+    // Planeador de Sesiones del MJS (creación, lectura y edición por usuarios autenticados)
+    match /mjsSessions/{sessionId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Lista blanca de Animadores MJS autorizados para activar su cuenta (solo verificación exacta por correo; no listable públicamente)
+    match /mjsAuthorizedAnimators/{emailKey} {
+      allow get: if true;
+      allow list, create, update, delete: if request.auth != null;
+    }
+
+    // Padrón privado de validación de alumnos (solo lectura puntual por clave exacta; nunca listable públicamente)
+    match /studentRoster/{key} {
+      allow get: if true;
+      allow list, create, update, delete: if request.auth != null;
     }
 
     // Bitácora de Cambios (solo lectura y creación por equipo autenticado; inmutable, nadie puede editar ni borrar)

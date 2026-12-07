@@ -33,7 +33,7 @@ export function buildGoogleCalendarUrl(event) {
     ]
       .filter(Boolean)
       .join('\n'),
-    location: event.location || `Colegio ESFER Salesianos - Plantel ${event.plantel}, Chihuahua`,
+    location: event.location || `ESFER Salesianos - Plantel ${event.plantel}, Chihuahua`,
     ctz: 'America/Chihuahua',
   });
 
@@ -64,7 +64,7 @@ export function downloadIcsFile(event) {
   const icsLines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Colegio ESFER Salesianos//Portal Pastoral//ES',
+    'PRODID:-//ESFER Salesianos//Portal Pastoral//ES',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',

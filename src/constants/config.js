@@ -157,4 +157,7 @@ export const MJS_REPO_GROUPS = [
   'Grumis',
   'Acólitos',
   'Coro/Forofos',
+  'Realsa',
+  'ECOS',
+  'CJDB',
 ];

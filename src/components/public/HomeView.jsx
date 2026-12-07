@@ -90,7 +90,7 @@ export function HomeView({ notices, upcomingPublicEvents, portalSettings, onNavi
           <div className="lg:col-span-7 space-y-4">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 px-3.5 py-1.5 text-xs font-bold text-pastoral-gold">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Colegio ESFER Salesianos · Chihuahua</span>
+              <span>ESFER Salesianos · Chihuahua</span>
             </div>
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1]">
               ¡Bienvenidos a la <span className="text-pastoral-gold">Pastoral ESFER</span>!
@@ -168,8 +168,8 @@ export function HomeView({ notices, upcomingPublicEvents, portalSettings, onNavi
                 Concurso Don Bosco 2027
               </h2>
               <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-                Consulta las bases oficiales, categorías artísticas y culturales, cronograma y
-                registro en el micrositio oficial del concurso.
+                {portalSettings?.donBoscoContestMessage?.trim() ||
+                  'Prepárate para el Concurso Don Bosco, estudia según tu categoría y que María Auxiliadora te acompañe.'}
               </p>
             </div>
           </div>

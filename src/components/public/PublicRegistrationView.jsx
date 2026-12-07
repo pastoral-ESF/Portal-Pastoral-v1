@@ -23,6 +23,7 @@ import {
 } from '../../services/registrationService';
 import { automationService } from '../../services/automationService';
 import { formatPermissionDateLabel } from '../backstage/PrintablePermissionSlip';
+import { PublicAccessPassFormView } from './PublicAccessPassFormView';
 
 const PLANTEL_OPTIONS = [
   'Glandorff',
@@ -107,6 +108,17 @@ export function PublicRegistrationView({
       setLevel('');
     }
   }, [level, levelOptions]);
+
+  // Modalidad especial: Pase de Acceso Digital con Foto, QR y Código de Barras
+  if (event && config?.enabled && !isFull && !isExpired && config?.accessPass?.enabled) {
+    return (
+      <PublicAccessPassFormView
+        event={event}
+        config={config}
+        portalSettings={portalSettings}
+      />
+    );
+  }
 
   // Mientras se sincroniza Firestore en el primer acceso desde un celular nuevo
   if (syncing && (!event || !config?.enabled)) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   UserPlus,
   Copy,
@@ -14,6 +14,8 @@ import {
   ClipboardList,
   Maximize2,
   X,
+  ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { LogoImage } from '../common/LogoImage';
@@ -21,8 +23,11 @@ import { buildQrImageUrl } from '../../services/evaluationService';
 import {
   registrationService,
   buildRegistrationLink,
+  buildGateScannerLink,
   DEFAULT_REGISTRATION_FIELDS,
+  DEFAULT_ACCESS_PASS_CONFIG,
 } from '../../services/registrationService';
+import { studentRosterService } from '../../services/studentRosterService';
 import {
   formatPermissionDateLabel,
   buildDefaultPermissionBody,
@@ -68,6 +73,12 @@ export function EventRegistrationModal({
   });
   const [customQuestions, setCustomQuestions] = useState([]);
   const [newQuestionLabel, setNewQuestionLabel] = useState('');
+  const [accessPass, setAccessPass] = useState(DEFAULT_ACCESS_PASS_CONFIG);
+  const [newSessionLabel, setNewSessionLabel] = useState('');
+  const [rosterMeta, setRosterMeta] = useState(null);
+  const [uploadingRoster, setUploadingRoster] = useState(false);
+  const [rosterProgress, setRosterProgress] = useState(0);
+  const rosterInputRef = useRef(null);
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(false);
   const [projectorOpen, setProjectorOpen] = useState(false);
@@ -97,6 +108,19 @@ export function EventRegistrationModal({
     });
     setCustomQuestions(Array.isArray(config?.customQuestions) ? config.customQuestions : []);
     setNewQuestionLabel('');
+    setAccessPass({
+      ...DEFAULT_ACCESS_PASS_CONFIG,
+      ...(config?.accessPass || {}),
+      sessions:
+        Array.isArray(config?.accessPass?.sessions) && config.accessPass.sessions.length > 0
+          ? config.accessPass.sessions
+          : DEFAULT_ACCESS_PASS_CONFIG.sessions,
+    });
+    setNewSessionLabel('');
+    studentRosterService
+      .getRosterMeta()
+      .then((m) => setRosterMeta(m))
+      .catch(() => setRosterMeta(null));
 
     setLoadingRegs(true);
     registrationService
@@ -140,6 +164,7 @@ export function EventRegistrationModal({
     fields,
     permissionConfig: fields.trackPermission ? permissionConfig : null,
     customQuestions,
+    accessPass: accessPass.enabled ? accessPass : { ...accessPass, enabled: false },
   });
 
   const ensureSavedBeforeShare = () => {
@@ -259,6 +284,345 @@ export function EventRegistrationModal({
             placeholder="Ej. Traer permiso firmado, botella de agua y playera del MJS..."
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:border-pastoral"
           />
+        </div>
+
+        {/* 1.5 Modalidad Pase de Acceso con Foto y QR (Familias y Exalumnos) */}
+        <div className="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-4 space-y-3">
+          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={Boolean(accessPass.enabled)}
+              onChange={(e) =>
+                setAccessPass((prev) => ({ ...prev, enabled: e.target.checked }))
+              }
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pastoral focus:ring-pastoral shrink-0"
+            />
+            <div>
+              <div className="text-xs font-black uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-pastoral" />
+                <span>Modalidad: Pase de Acceso Digital con Foto, QR y Código de Barras</span>
+              </div>
+              <p className="text-[11px] text-indigo-900/80 mt-0.5">
+                Ideal para Semana Cultural y eventos con visitantes externos (Familias y Exalumnos).
+                Pide fotografía obligatoria, permite elegir solo las sesiones autorizadas y genera
+                un pase escaneable en puerta.
+              </p>
+            </div>
+          </label>
+
+          {accessPass.enabled && (
+            <div className="space-y-3 pt-2 border-t border-indigo-200/80">
+              <label className="flex items-center gap-2.5 rounded-xl bg-white border border-indigo-200 px-3 py-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(accessPass.allowAlumni)}
+                  onChange={(e) =>
+                    setAccessPass((prev) => ({ ...prev, allowAlumni: e.target.checked }))
+                  }
+                  className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                />
+                <span className="text-xs font-extrabold text-slate-800">
+                  Habilitar registro para Exalumnos{' '}
+                  <span className="text-slate-400 font-semibold">
+                    (si está apagado, solo aparecen Familias de alumnos ESFER)
+                  </span>
+                </span>
+              </label>
+
+              {accessPass.allowAlumni && (
+                <label className="flex items-center gap-2.5 rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={accessPass.requireApprovalForAlumni !== false}
+                    onChange={(e) =>
+                      setAccessPass((prev) => ({
+                        ...prev,
+                        requireApprovalForAlumni: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="text-xs font-bold text-amber-950">
+                    Requerir aprobación manual de Pastoral antes de activar el pase de Exalumnos
+                  </span>
+                </label>
+              )}
+
+              {/* Validación contra Padrón de Alumnos ESFER + Tope de pases */}
+              <div className="rounded-2xl bg-white border border-indigo-200 p-3 space-y-2.5">
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(accessPass.requireStudentRoster)}
+                    onChange={(e) =>
+                      setAccessPass((prev) => ({
+                        ...prev,
+                        requireStudentRoster: e.target.checked,
+                      }))
+                    }
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pastoral focus:ring-pastoral shrink-0"
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Validar familias contra el Padrón de Alumnos ESFER (anti-suplantación)
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Verifica silenciosamente que el alumno exista (por Nombre + Plantel o
+                      Matrícula). Si no coincide, la solicitud pasa a revisión manual.
+                    </p>
+                  </div>
+                </label>
+
+                {accessPass.requireStudentRoster && (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] font-bold text-slate-600">
+                        {rosterMeta?.studentCount ? (
+                          <span className="text-emerald-700 font-extrabold">
+                            ✓ Padrón cargado: {rosterMeta.studentCount} alumno(s)
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-extrabold">
+                            ⚠ Aún no has cargado el CSV de alumnos
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <input
+                          ref={rosterInputRef}
+                          type="file"
+                          accept=".csv,text/csv"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setUploadingRoster(true);
+                            setRosterProgress(5);
+                            try {
+                              const text = await file.text();
+                              const meta = await studentRosterService.uploadRosterFromCsv(
+                                text,
+                                (p) => setRosterProgress(p)
+                              );
+                              setRosterMeta(meta);
+                              onToast?.(
+                                `¡Padrón cargado! ${meta.studentCount} alumnos listos para validación.`
+                              );
+                            } catch (err) {
+                              onToast?.(
+                                err?.message || 'No se pudo cargar el archivo CSV.',
+                                'error'
+                              );
+                            } finally {
+                              setUploadingRoster(false);
+                              setRosterProgress(0);
+                            }
+                          }}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingRoster}
+                          onClick={() => rosterInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep disabled:opacity-50 text-white px-3 py-1.5 text-[11px] font-extrabold"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>
+                            {uploadingRoster
+                              ? `Subiendo (${rosterProgress}%)...`
+                              : rosterMeta?.studentCount
+                                ? 'Actualizar CSV de Alumnos'
+                                : 'Cargar CSV de Alumnos'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-[11px] font-extrabold text-slate-700">
+                        Máximo de pases por alumno (0 = sin límite):
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="20"
+                        value={accessPass.maxPassesPerStudent ?? 4}
+                        onChange={(e) =>
+                          setAccessPass((prev) => ({
+                            ...prev,
+                            maxPassesPerStudent: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className="w-20 rounded-xl border border-slate-300 px-2.5 py-1 text-xs font-extrabold text-center"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-black uppercase text-indigo-900">
+                  Eventos / Sesiones habilitadas para visitantes (los demás quedan restringidos a alumnos):
+                </div>
+                <div className="space-y-1.5">
+                  {(accessPass.sessions || []).map((ses, idx) => (
+                    <div key={ses.id || idx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={ses.label}
+                        onChange={(e) => {
+                          const next = [...(accessPass.sessions || [])];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          setAccessPass((prev) => ({ ...prev, sessions: next }));
+                        }}
+                        className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAccessPass((prev) => ({
+                            ...prev,
+                            sessions: (prev.sessions || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                        title="Quitar sesión"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newSessionLabel}
+                    onChange={(e) => setNewSessionLabel(e.target.value)}
+                    placeholder="Ej. Lunes por la tarde · Concurso de Oratoria"
+                    className="flex-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newSessionLabel.trim();
+                      if (!clean) return;
+                      setAccessPass((prev) => ({
+                        ...prev,
+                        sessions: [
+                          ...(prev.sessions || []),
+                          { id: `ses-${Date.now()}`, label: clean },
+                        ],
+                      }));
+                      setNewSessionLabel('');
+    studentRosterService
+      .getRosterMeta()
+      .then((m) => setRosterMeta(m))
+      .catch(() => setRosterMeta(null));
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3 py-1.5 text-xs font-extrabold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Agregar</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Enlace temporal con PIN para Staff en Puerta */}
+              <div className="rounded-2xl bg-white border border-indigo-200 p-3 space-y-2.5">
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(accessPass.gatePinEnabled)}
+                    onChange={(e) => {
+                      const nextOn = e.target.checked;
+                      setAccessPass((prev) => ({
+                        ...prev,
+                        gatePinEnabled: nextOn,
+                        gatePin:
+                          nextOn && !prev.gatePin
+                            ? String(Math.floor(1000 + Math.random() * 9000))
+                            : prev.gatePin,
+                      }));
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-pastoral focus:ring-pastoral shrink-0"
+                  />
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Activar enlace temporal con PIN para Staff de Puerta
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Permite que maestros, prefectos, vigilancia o animadores escaneen pases en
+                      puerta sin entrar al resto del Portal Pastoral.
+                    </p>
+                  </div>
+                </label>
+
+                {accessPass.gatePinEnabled && (
+                  <div className="space-y-2 pt-1.5 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-[11px] font-extrabold text-slate-700 uppercase">
+                        PIN (4 dígitos):
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={accessPass.gatePin || ''}
+                        onChange={(e) =>
+                          setAccessPass((prev) => ({
+                            ...prev,
+                            gatePin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }))
+                        }
+                        placeholder="Ej. 4821"
+                        className="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-mono font-black text-center text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAccessPass((prev) => ({
+                            ...prev,
+                            gatePin: String(Math.floor(1000 + Math.random() * 9000)),
+                          }))
+                        }
+                        className="rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 text-[11px] font-bold"
+                      >
+                        Generar PIN
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          ensureSavedBeforeShare();
+                          const gateUrl = buildGateScannerLink(event.id);
+                          const txt = `Escáner de Puerta · ${event.title}\nEnlace: ${gateUrl}\nPIN de acceso: ${accessPass.gatePin || '—'}`;
+                          navigator.clipboard?.writeText(txt);
+                          onToast?.('Enlace y PIN del Escáner de Puerta copiados');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white px-3 py-1.5 text-[11px] font-extrabold transition-colors"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copiar enlace + PIN</span>
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          `¡Hola! 👋 Aquí tienes el acceso al *Escáner de Puerta* para *${event.title}* (ESFER Salesianos):\n\nEnlace: ${buildGateScannerLink(event.id)}\nPIN de acceso: *${accessPass.gatePin || '—'}*\n\nSolo abre el enlace, ingresa el PIN y elige la sesión que vas a recibir.`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={ensureSavedBeforeShare}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white px-3 py-1.5 text-[11px] font-extrabold transition-colors"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>Enviar por WhatsApp</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 2. Campos a solicitar */}

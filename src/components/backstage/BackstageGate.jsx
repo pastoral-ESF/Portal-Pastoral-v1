@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Flame,
   Sparkles,
+  UserPlus,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -17,23 +18,32 @@ import { authService, DEMO_USERS } from '../../services/authService';
 
 export function BackstageGate({ onAuthenticated, onCancel }) {
   const [selectedRole, setSelectedRole] = useState('pastoral'); // 'pastoral' | ROLES.ANIMADOR
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'activate'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const isFirebase = authService.isFirebaseMode();
+  const isActivatingAnimator = selectedRole === ROLES.ANIMADOR && authMode === 'activate';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (isActivatingAnimator && password !== confirmPassword) {
+      setError('Las contraseñas no coinciden. Verifica ambos campos.');
+      return;
+    }
     setLoading(true);
     try {
-      const user = await authService.login({
-        email,
-        password,
-        expectedRole: selectedRole,
-      });
+      const user = isActivatingAnimator
+        ? await authService.activateAnimatorAccount({ email, password })
+        : await authService.login({
+            email,
+            password,
+            expectedRole: selectedRole,
+          });
       onAuthenticated(user);
     } catch (err) {
       setError(err?.message || 'No se pudo iniciar sesión. Verifica tus credenciales.');
@@ -156,9 +166,52 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
 
           {/* Formulario Correo y Contraseña */}
           <form onSubmit={handleSubmit} className="space-y-3.5">
+            {selectedRole === ROLES.ANIMADOR && (
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-black/20 p-1 border border-white/15">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                  }}
+                  className={`rounded-xl py-2 text-[11px] font-extrabold transition-all ${
+                    authMode === 'login'
+                      ? 'bg-white text-pastoral-deep shadow-xs'
+                      : 'text-blue-100 hover:text-white'
+                  }`}
+                >
+                  Ya tengo cuenta
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('activate');
+                    setError('');
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-extrabold transition-all ${
+                    authMode === 'activate'
+                      ? 'bg-pastoral-gold text-pastoral-deep shadow-xs'
+                      : 'text-blue-100 hover:text-white'
+                  }`}
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Activar mi cuenta</span>
+                </button>
+              </div>
+            )}
+
+            {isActivatingAnimator && (
+              <div className="rounded-xl bg-white/10 border border-white/20 px-3.5 py-2.5 text-[11px] text-blue-100 leading-relaxed">
+                Escribe el <strong>mismo correo (Gmail o personal)</strong> con el que te
+                registraste en el Directorio MJS y crea tu contraseña para entrar.
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-bold text-blue-100 mb-1">
-                Correo institucional
+                {selectedRole === ROLES.ANIMADOR
+                  ? 'Correo electrónico (Gmail o personal)'
+                  : 'Correo institucional'}
               </label>
               <div className="relative">
                 <Mail className="h-4 w-4 text-blue-200 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -170,19 +223,26 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
                     setEmail(e.target.value);
                     setError('');
                   }}
-                  placeholder="usuario@esfer.edu.mx"
+                  placeholder={
+                    selectedRole === ROLES.ANIMADOR
+                      ? 'tucorreo@gmail.com'
+                      : 'usuario@esfersalesianos.edu.mx'
+                  }
                   className="w-full rounded-2xl bg-white/10 border border-white/25 pl-10 pr-4 py-2.5 text-sm font-semibold text-white placeholder:text-blue-200/50 focus:outline-none focus:ring-2 focus:ring-pastoral-gold"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-blue-100 mb-1">Contraseña</label>
+              <label className="block text-xs font-bold text-blue-100 mb-1">
+                {isActivatingAnimator ? 'Crea una contraseña nueva para esta app' : 'Contraseña'}
+              </label>
               <div className="relative">
                 <KeyRound className="h-4 w-4 text-blue-200 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   required
+                  minLength={isActivatingAnimator ? 6 : undefined}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -192,7 +252,36 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
                   className="w-full rounded-2xl bg-white/10 border border-white/25 pl-10 pr-4 py-2.5 text-sm font-semibold text-white placeholder:text-blue-200/50 focus:outline-none focus:ring-2 focus:ring-pastoral-gold"
                 />
               </div>
+              {isActivatingAnimator && (
+                <p className="text-[11px] text-amber-200/90 mt-1">
+                  Inventa una contraseña nueva (mín. 6 caracteres) solo para el Portal; no uses la
+                  contraseña real de tu Gmail.
+                </p>
+              )}
             </div>
+
+            {isActivatingAnimator && (
+              <div>
+                <label className="block text-xs font-bold text-blue-100 mb-1">
+                  Confirmar contraseña
+                </label>
+                <div className="relative">
+                  <KeyRound className="h-4 w-4 text-blue-200 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setError('');
+                    }}
+                    placeholder="Repite tu contraseña"
+                    className="w-full rounded-2xl bg-white/10 border border-white/25 pl-10 pr-4 py-2.5 text-sm font-semibold text-white placeholder:text-blue-200/50 focus:outline-none focus:ring-2 focus:ring-pastoral-gold"
+                  />
+                </div>
+              </div>
+            )}
 
             {error && (
               <div className="flex items-start gap-2 rounded-xl bg-rose-500/20 border border-rose-400/40 px-3.5 py-2.5 text-xs text-rose-100">
@@ -206,7 +295,13 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
               disabled={loading}
               className="w-full rounded-2xl bg-pastoral-gold hover:bg-amber-400 disabled:opacity-60 text-pastoral-deep font-black text-sm py-3.5 shadow-lg transition-all"
             >
-              {loading ? 'Verificando acceso...' : 'Iniciar Sesión'}
+              {loading
+                ? isActivatingAnimator
+                  ? 'Activando cuenta...'
+                  : 'Verificando acceso...'
+                : isActivatingAnimator
+                  ? 'Activar mi cuenta y entrar'
+                  : 'Iniciar Sesión'}
             </button>
           </form>
 

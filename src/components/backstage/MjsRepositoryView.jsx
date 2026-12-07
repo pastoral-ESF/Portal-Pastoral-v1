@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   FolderHeart,
   Plus,
@@ -8,6 +8,9 @@ import {
   FileText,
   Lock,
   Sparkles,
+  NotebookPen,
+  Printer,
+  Calendar,
 } from 'lucide-react';
 import {
   MJS_REPO_GROUPS,
@@ -16,6 +19,11 @@ import {
   isPastoralTeamRole,
 } from '../../constants/config';
 import { Modal } from '../common/Modal';
+import { MjsSessionPlannerPanel } from './MjsSessionPlannerPanel';
+import { mjsSessionService } from '../../services/mjsSessionService';
+import { mjsDirectoryService } from '../../services/mjsDirectoryService';
+import { getMjsAssociationLogo } from '../../constants/mjsLogos';
+import { getPepsalAreaById } from '../../constants/pepsalCatalog';
 
 const PASTORAL_REPO_GROUPS = [
   'Todos',
@@ -48,7 +56,24 @@ const TYPE_BADGES = {
   'Liturgia / Misa': 'bg-purple-100 text-purple-900',
   'Guía / PDF': 'bg-emerald-100 text-emerald-900',
   Presentación: 'bg-amber-100 text-amber-900',
+  'Sesión MJS': 'bg-indigo-100 text-indigo-900',
 };
+
+function mapAssociationToRepoGroup(assoc = '') {
+  const norm = String(assoc || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (norm.includes('pdb') || norm.includes('pandillas')) return 'Pandillas';
+  if (norm.startsWith('ads') || norm.includes('domingo savio')) return 'ADS';
+  if (norm.includes('grumis')) return 'Grumis';
+  if (norm.includes('acolit')) return 'Acólitos';
+  if (norm.includes('coro') || norm.includes('forofos')) return 'Coro/Forofos';
+  if (norm.includes('realsa')) return 'Realsa';
+  if (norm.includes('ecos')) return 'ECOS';
+  if (norm.includes('cjdb')) return 'CJDB';
+  return assoc || 'General';
+}
 
 function createBlankResource(area = 'mjs') {
   return {
@@ -63,29 +88,109 @@ function createBlankResource(area = 'mjs') {
   };
 }
 
-export function MjsRepositoryView({ resources, role, onAddResource, onDeleteResource }) {
+export function MjsRepositoryView({
+  resources,
+  role,
+  currentUser,
+  onAddResource,
+  onDeleteResource,
+  onPrintSession,
+  onToast,
+}) {
   const isPastoralTeam = isPastoralTeamRole(role);
-  const [activeRepo, setActiveRepo] = useState(isPastoralTeam ? 'pastoral' : 'mjs'); // 'pastoral' | 'mjs'
+  const isAnimador = role === ROLES.ANIMADOR;
+  const [activeRepo, setActiveRepo] = useState(isPastoralTeam ? 'pastoral' : 'mjs'); // 'pastoral' | 'mjs' | 'sesiones'
   const [selectedGroup, setSelectedGroup] = useState('Todos');
   const [addOpen, setAddOpen] = useState(false);
   const [viewing, setViewing] = useState(null);
   const [form, setForm] = useState(() => createBlankResource(isPastoralTeam ? 'pastoral' : 'mjs'));
+  const [plannerSessions, setPlannerSessions] = useState([]);
+  const [dirAssociations, setDirAssociations] = useState([]);
 
   // Seguridad por rol: Animadores MJS nunca ven recursos del área "pastoral"
-  const effectiveRepo = isPastoralTeam ? activeRepo : 'mjs';
+  const effectiveRepo = !isPastoralTeam && activeRepo === 'pastoral' ? 'mjs' : activeRepo;
   const groupChoices = effectiveRepo === 'pastoral' ? PASTORAL_REPO_GROUPS : MJS_REPO_GROUPS;
   const typeChoices = effectiveRepo === 'pastoral' ? PASTORAL_RESOURCE_TYPES : MJS_RESOURCE_TYPES;
 
-  const pastoralCount = resources.filter((r) => r.area === 'pastoral').length;
-  const mjsCount = resources.filter((r) => (r.area || 'mjs') === 'mjs').length;
+  // Cargar sesiones del Planeador para mostrarlas también en Repositorio MJS
+  useEffect(() => {
+    if (effectiveRepo === 'mjs' || effectiveRepo === 'pastoral') {
+      mjsSessionService
+        .listAllSessions()
+        .then((list) => setPlannerSessions(list || []))
+        .catch(() => {});
+    }
+  }, [effectiveRepo]);
 
-  const filtered = resources
-    .filter((r) => {
-      const area = r.area || 'mjs';
-      if (!isPastoralTeam && area === 'pastoral') return false;
-      return area === effectiveRepo;
-    })
-    .filter((r) => (selectedGroup === 'Todos' ? true : r.group === selectedGroup));
+  useEffect(() => {
+    if (isAnimador && currentUser?.email) {
+      const myEmail = currentUser.email.trim().toLowerCase();
+      mjsDirectoryService
+        .listAllMembers()
+        .then((members) => {
+          const matched = (members || []).filter(
+            (m) => (m.email || '').trim().toLowerCase() === myEmail
+          );
+          const assocs = matched.flatMap((m) =>
+            Array.isArray(m.associations) ? m.associations : []
+          );
+          if (assocs.length > 0) setDirAssociations(Array.from(new Set(assocs)));
+        })
+        .catch(() => {});
+    }
+  }, [isAnimador, currentUser?.email]);
+
+  const allowedAssociations = useMemo(() => {
+    if (isPastoralTeam) return null;
+    const fromProfile = Array.isArray(currentUser?.mjsAssociations)
+      ? currentUser.mjsAssociations
+      : [];
+    return Array.from(new Set([...fromProfile, ...dirAssociations].filter(Boolean)));
+  }, [isPastoralTeam, currentUser, dirAssociations]);
+
+  const visibleSessionResources = useMemo(() => {
+    const myUid = currentUser?.uid || '';
+    const myEmail = (currentUser?.email || '').trim().toLowerCase();
+    return plannerSessions
+      .filter((s) => {
+        if (!isAnimador) return true;
+        const isAuthor =
+          (myUid && s.authorUid === myUid) ||
+          (myEmail && (s.authorEmail || '').trim().toLowerCase() === myEmail);
+        return (allowedAssociations || []).includes(s.association) || isAuthor;
+      })
+      .map((s) => ({
+        id: `session-${s.id}`,
+        isSession: true,
+        sessionData: s,
+        area: 'mjs',
+        title: s.title,
+        group: mapAssociationToRepoGroup(s.association),
+        association: s.association,
+        plantel: s.plantel,
+        level: s.level,
+        date: s.date,
+        type: 'Sesión MJS',
+        description:
+          s.objective ||
+          s.ubicacion ||
+          `Sesión diseñada en el Planeador MJS para ${s.association || 'MJS'}.`,
+        author: s.animators || s.authorName || 'Animador MJS',
+      }));
+  }, [plannerSessions, isAnimador, allowedAssociations, currentUser]);
+
+  const pastoralCount = resources.filter((r) => r.area === 'pastoral').length;
+  const mjsCount =
+    resources.filter((r) => (r.area || 'mjs') === 'mjs').length + visibleSessionResources.length;
+
+  const baseResources =
+    effectiveRepo === 'mjs'
+      ? [...visibleSessionResources, ...resources.filter((r) => (r.area || 'mjs') === 'mjs')]
+      : resources.filter((r) => r.area === 'pastoral');
+
+  const filtered = baseResources.filter((r) =>
+    selectedGroup === 'Todos' ? true : r.group === selectedGroup
+  );
 
   const switchRepo = (repo) => {
     setActiveRepo(repo);
@@ -127,6 +232,11 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
                 <Lock className="h-3.5 w-3.5" />
                 Uso Interno · Solo Equipo de Pastoral
               </>
+            ) : effectiveRepo === 'sesiones' ? (
+              <>
+                <NotebookPen className="h-3.5 w-3.5" />
+                Planeador de Sesiones del MJS
+              </>
             ) : (
               <>
                 <FolderHeart className="h-3.5 w-3.5" />
@@ -137,30 +247,36 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
             {effectiveRepo === 'pastoral'
               ? 'Repositorio y Subsidios de Pastoral'
-              : 'Repositorio MJS (Animadores y Pastoral)'}
+              : effectiveRepo === 'sesiones'
+                ? 'Planeador de Sesiones MJS'
+                : 'Repositorio MJS (Animadores y Pastoral)'}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {effectiveRepo === 'pastoral'
               ? 'Subsidios litúrgicos, guías de retiros, Buenos Días y documentos internos compartidos exclusivamente para el equipo de Pastoral.'
-              : 'Itinerarios, temas, dinámicas y oraciones compartidas para los grupos de Glandorff, Kennedy y Cordilleras.'}
+              : effectiveRepo === 'sesiones'
+                ? 'Diseña, importa desde Word e imprime tus sesiones con juegos, los 4 momentos pastorales y anexos.'
+                : 'Itinerarios, temas, dinámicas y oraciones compartidas para los grupos de Glandorff, Kennedy y Cordilleras.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-sm px-5 py-3 shadow-sm transition-all shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          <span>
-            {effectiveRepo === 'pastoral' ? 'Agregar Subsidio Pastoral' : 'Agregar Recurso MJS'}
-          </span>
-        </button>
+        {effectiveRepo !== 'sesiones' && (
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-sm px-5 py-3 shadow-sm transition-all shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            <span>
+              {effectiveRepo === 'pastoral' ? 'Agregar Subsidio Pastoral' : 'Agregar Recurso MJS'}
+            </span>
+          </button>
+        )}
       </div>
 
-      {/* Selector de Repositorio (solo visible para Equipo de Pastoral; oculto para Animadores) */}
-      {isPastoralTeam && (
-        <div className="inline-flex flex-wrap bg-white border border-slate-200 rounded-2xl p-1 shadow-card gap-1">
+      {/* Selector de pestañas: Subsidios Pastoral (solo equipo), Repositorio MJS y Planeador de Sesiones */}
+      <div className="inline-flex flex-wrap bg-white border border-slate-200 rounded-2xl p-1 shadow-card gap-1">
+        {isPastoralTeam && (
           <button
             type="button"
             onClick={() => switchRepo('pastoral')}
@@ -173,22 +289,43 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
             <Lock className="h-3.5 w-3.5" />
             <span>Subsidios de Pastoral ({pastoralCount})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => switchRepo('mjs')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-              effectiveRepo === 'mjs'
-                ? 'bg-pastoral text-white shadow-sm'
-                : 'text-slate-600 hover:text-pastoral'
-            }`}
-          >
-            <FolderHeart className="h-3.5 w-3.5" />
-            <span>Repositorio MJS ({mjsCount})</span>
-          </button>
-        </div>
-      )}
+        )}
+        <button
+          type="button"
+          onClick={() => switchRepo('mjs')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+            effectiveRepo === 'mjs'
+              ? 'bg-pastoral text-white shadow-sm'
+              : 'text-slate-600 hover:text-pastoral'
+          }`}
+        >
+          <FolderHeart className="h-3.5 w-3.5" />
+          <span>Repositorio MJS ({mjsCount})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => switchRepo('sesiones')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+            effectiveRepo === 'sesiones'
+              ? 'bg-pastoral text-white shadow-sm'
+              : 'text-slate-600 hover:text-pastoral'
+          }`}
+        >
+          <NotebookPen className="h-3.5 w-3.5" />
+          <span>Planeador de Sesiones MJS</span>
+        </button>
+      </div>
 
-      {/* Filtros por categoría / grupo */}
+      {effectiveRepo === 'sesiones' ? (
+        <MjsSessionPlannerPanel
+          role={role}
+          currentUser={currentUser}
+          onPrintSession={onPrintSession}
+          onToast={onToast}
+        />
+      ) : (
+        <>
+          {/* Filtros por categoría / grupo */}
       <div className="flex flex-wrap gap-2">
         {groupChoices.map((group) => (
           <button
@@ -216,16 +353,49 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
                     TYPE_BADGES[res.type] || 'bg-slate-100 text-slate-700'
                   }`}
                 >
+                  {res.isSession && <NotebookPen className="h-3 w-3" />}
                   {res.type}
                 </span>
-                <span className="text-[11px] font-bold text-slate-400">{res.group}</span>
+                <span className="text-[11px] font-bold text-slate-400">
+                  {res.isSession
+                    ? [res.association, res.plantel].filter(Boolean).join(' · ')
+                    : res.group}
+                </span>
               </div>
 
-              <h2 className="text-base font-extrabold text-slate-900 leading-snug">{res.title}</h2>
+              <div className="flex items-start gap-2.5">
+                {res.isSession && getMjsAssociationLogo(res.association) && (
+                  <img
+                    src={getMjsAssociationLogo(res.association)}
+                    alt={res.association}
+                    className="h-9 w-9 rounded-xl bg-slate-50 border border-slate-200 p-1 object-contain shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-base font-extrabold text-slate-900 leading-snug">
+                    {res.title}
+                  </h2>
+                  {res.isSession && (res.date || res.level) && (
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-500 mt-0.5">
+                      {res.date && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="h-3 w-3 text-pastoral" />
+                          {res.date}
+                        </span>
+                      )}
+                      {res.level && (
+                        <span className="rounded-full bg-amber-100 text-amber-900 px-2 py-0.5">
+                          {res.level}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
               <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
                 {res.description}
               </p>
@@ -258,7 +428,19 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
                 )}
               </div>
 
-              {isFullAdminRole(role) && (
+              {res.isSession && onPrintSession && (
+                <button
+                  type="button"
+                  onClick={() => onPrintSession(res.sessionData)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 text-xs font-bold"
+                  title="Imprimir / PDF"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>PDF</span>
+                </button>
+              )}
+
+              {!res.isSession && isFullAdminRole(role) && (
                 <button
                   type="button"
                   onClick={() => onDeleteResource(res.id)}
@@ -278,40 +460,176 @@ export function MjsRepositoryView({ resources, role, onAddResource, onDeleteReso
           </div>
         )}
       </div>
+        </>
+      )}
 
-      {/* Modal Ver Recurso */}
+      {/* Modal Ver Recurso / Sesión MJS */}
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
         title={viewing?.title || ''}
-        subtitle={viewing ? `${viewing.group} · ${viewing.type} · Por ${viewing.author}` : ''}
+        subtitle={
+          viewing
+            ? viewing.isSession
+              ? `${viewing.association} · ${viewing.plantel}${viewing.level ? ` · ${viewing.level}` : ''}${viewing.date ? ` · ${viewing.date}` : ''}`
+              : `${viewing.group} · ${viewing.type} · Por ${viewing.author}`
+            : ''
+        }
+        maxWidth={viewing?.isSession ? 'max-w-3xl' : 'max-w-xl'}
       >
-        {viewing && (
-          <div className="space-y-4">
-            <p className="text-sm text-slate-600 leading-relaxed">{viewing.description}</p>
-            {viewing.content && (
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-pastoral uppercase">
-                  <FileText className="h-4 w-4" />
-                  <span>Guía / Desarrollo</span>
-                </div>
-                <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
-                  {viewing.content}
-                </p>
+        {viewing && viewing.isSession && viewing.sessionData ? (
+          <div className="space-y-4 text-xs sm:text-sm text-slate-700">
+            {onPrintSession && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onPrintSession(viewing.sessionData)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2 text-xs font-extrabold"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>Imprimir / Guardar PDF</span>
+                </button>
               </div>
             )}
-            {viewing.url && (
-              <a
-                href={viewing.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-5 py-3 shadow-sm"
-              >
-                <ExternalLink className="h-4 w-4" />
-                <span>Abrir enlace externo (Drive / PDF)</span>
-              </a>
+            {viewing.sessionData.objective && (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5">
+                <div className="text-[11px] font-black uppercase text-slate-500">Objetivo</div>
+                <p className="mt-1 whitespace-pre-line">{viewing.sessionData.objective}</p>
+              </div>
+            )}
+            {(viewing.sessionData.pepsalAreaId || viewing.sessionData.pepsalNote) && (
+              <div className="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-3.5">
+                <div className="text-[11px] font-black uppercase text-indigo-800">
+                  Relación con el PEPSAL
+                </div>
+                {viewing.sessionData.pepsalAreaId && (
+                  <div className="font-extrabold text-indigo-950 mt-0.5">
+                    {getPepsalAreaById(viewing.sessionData.pepsalAreaId)?.name}
+                  </div>
+                )}
+                {viewing.sessionData.pepsalNote && (
+                  <p className="mt-1 whitespace-pre-line text-xs">
+                    {viewing.sessionData.pepsalNote}
+                  </p>
+                )}
+              </div>
+            )}
+            {(viewing.sessionData.games || []).length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-black uppercase text-pastoral">Juegos y Dinámicas</div>
+                {viewing.sessionData.games.map((g, idx) => (
+                  <div
+                    key={g.id || idx}
+                    className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1"
+                  >
+                    <div className="font-black text-slate-900">
+                      {g.name || `Juego ${idx + 1}`}{' '}
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {[g.moment, g.duration].filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
+                    {g.materials && (
+                      <div className="text-[11px] text-slate-500">
+                        <strong>Materiales:</strong> {g.materials}
+                      </div>
+                    )}
+                    {g.explanation && (
+                      <p className="text-xs whitespace-pre-line">{g.explanation}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="space-y-2.5">
+              {[
+                { key: 'ubicacion', title: '1. Ubicación', cls: 'bg-sky-50/70 border-sky-200' },
+                {
+                  key: 'iluminacion',
+                  title: '2. Iluminación',
+                  cls: 'bg-amber-50/70 border-amber-200',
+                },
+                {
+                  key: 'apropiacion',
+                  title: '3. Apropiación',
+                  cls: 'bg-emerald-50/70 border-emerald-200',
+                },
+                {
+                  key: 'celebracion',
+                  title: '4. Celebración',
+                  cls: 'bg-purple-50/70 border-purple-200',
+                },
+              ].map((sec) => (
+                <div key={sec.key} className={`rounded-2xl border p-3.5 ${sec.cls}`}>
+                  <div className="text-xs font-black uppercase text-slate-900">{sec.title}</div>
+                  {sec.key === 'iluminacion' && viewing.sessionData.bibleQuote && (
+                    <div className="text-xs font-extrabold text-amber-900 mt-1">
+                      Cita bíblica: {viewing.sessionData.bibleQuote}
+                    </div>
+                  )}
+                  <p className="text-xs sm:text-sm text-slate-800 whitespace-pre-line mt-1">
+                    {viewing.sessionData[sec.key] || 'Sin contenido registrado.'}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {(viewing.sessionData.annexes || []).length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-xs font-black uppercase text-slate-700">Anexos</div>
+                {viewing.sessionData.annexes.map((ax, idx) => (
+                  <div
+                    key={ax.id || idx}
+                    className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        {ax.title || `Anexo ${idx + 1}`}
+                      </div>
+                      {ax.notes && <div className="text-[11px] text-slate-500">{ax.notes}</div>}
+                    </div>
+                    {ax.url && (
+                      <a
+                        href={ax.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-pastoral text-white px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>Abrir enlace</span>
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
           </div>
+        ) : (
+          viewing && (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-600 leading-relaxed">{viewing.description}</p>
+              {viewing.content && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-pastoral uppercase">
+                    <FileText className="h-4 w-4" />
+                    <span>Guía / Desarrollo</span>
+                  </div>
+                  <p className="text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+                    {viewing.content}
+                  </p>
+                </div>
+              )}
+              {viewing.url && (
+                <a
+                  href={viewing.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-5 py-3 shadow-sm"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Abrir enlace externo (Drive / PDF)</span>
+                </a>
+              )}
+            </div>
+          )
         )}
       </Modal>
 

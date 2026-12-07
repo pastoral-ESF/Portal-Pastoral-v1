@@ -25,6 +25,8 @@ import { PublicRegistrationView } from './components/public/PublicRegistrationVi
 import { PublicMarcoFormativoView } from './components/public/PublicMarcoFormativoView';
 import { PublicMjsDirectoryFormView } from './components/public/PublicMjsDirectoryFormView';
 import { PublicMjsStudyView } from './components/public/PublicMjsStudyView';
+import { PublicGateScannerView } from './components/public/PublicGateScannerView';
+import { PublicPassViewerView } from './components/public/PublicPassViewerView';
 
 // Vistas Backstage
 import { BackstageGate } from './components/backstage/BackstageGate';
@@ -40,6 +42,7 @@ import { PrintableEvaluationReport } from './components/backstage/PrintableEvalu
 import { PrintableAttendanceList } from './components/backstage/PrintableAttendanceList';
 import { PrintablePermissionSlip } from './components/backstage/PrintablePermissionSlip';
 import { PrintableMarcoFormativo } from './components/backstage/PrintableMarcoFormativo';
+import { PrintableMjsSession } from './components/backstage/PrintableMjsSession';
 import { PrintableQrPoster } from './components/backstage/PrintableQrPoster';
 import { buildQrImageUrl } from './services/evaluationService';
 import { CalendarManagerView } from './components/backstage/CalendarManagerView';
@@ -105,18 +108,42 @@ function parseMjsStudyHash() {
   return rawHash.startsWith('#estudio-mjs');
 }
 
+function parseGateHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  if (!rawHash.toLowerCase().startsWith('#puerta=')) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const eventId = (params.get('puerta') || '').trim().replace(/[.,;!?]+$/, '');
+  if (!eventId) return null;
+  return { eventId };
+}
+
+function parsePassHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  if (!rawHash.toLowerCase().startsWith('#pase=')) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const regId = (params.get('pase') || '').trim().replace(/[.,;!?]+$/, '');
+  if (!regId) return null;
+  return { regId };
+}
+
 export default function App() {
   const [db, setDb] = useState(() => storageService.getAllData());
   const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [evalRoute, setEvalRoute] = useState(() => parseEvaluationHash());
   const [regRoute, setRegRoute] = useState(() => parseRegistrationHash());
   const [studyRoute, setStudyRoute] = useState(() => parseStudyHash());
+  const [gateRoute, setGateRoute] = useState(() => parseGateHash());
+  const [passRoute, setPassRoute] = useState(() => parsePassHash());
   const [mode, setMode] = useState(() => {
     if (parseEvaluationHash()) return 'evaluate';
     if (parseRegistrationHash()) return 'register';
     if (parseStudyHash()) return 'study';
     if (parseMjsDirectoryHash()) return 'mjs-directory';
     if (parseMjsStudyHash()) return 'mjs-study';
+    if (parseGateHash()) return 'gate-scanner';
+    if (parsePassHash()) return 'view-pass';
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -180,9 +207,13 @@ export default function App() {
       const parsedEval = parseEvaluationHash();
       const parsedReg = parseRegistrationHash();
       const parsedStudy = parseStudyHash();
+      const parsedGate = parseGateHash();
+      const parsedPass = parsePassHash();
       setEvalRoute(parsedEval);
       setRegRoute(parsedReg);
       setStudyRoute(parsedStudy);
+      setGateRoute(parsedGate);
+      setPassRoute(parsedPass);
       if (parsedEval) {
         setMode('evaluate');
       } else if (parsedReg) {
@@ -193,6 +224,10 @@ export default function App() {
         setMode('mjs-directory');
       } else if (parseMjsStudyHash()) {
         setMode('mjs-study');
+      } else if (parsedGate) {
+        setMode('gate-scanner');
+      } else if (parsedPass) {
+        setMode('view-pass');
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -386,6 +421,13 @@ export default function App() {
     setTimeout(() => {
       window.print();
     }, 160);
+  };
+
+  const handlePrintMjsSession = (sessionData) => {
+    setPrintJob({ type: 'mjsSession', data: sessionData });
+    setTimeout(() => {
+      window.print();
+    }, 180);
   };
 
   const handleToggleMarcoFormativoOpen = (nextOpen) => {
@@ -980,6 +1022,7 @@ export default function App() {
       {printJob?.type === 'attendanceList' && <PrintableAttendanceList report={printJob.data} />}
       {printJob?.type === 'permissionSlip' && <PrintablePermissionSlip slip={printJob.data} />}
       {printJob?.type === 'marcoFormativo' && <PrintableMarcoFormativo report={printJob.data} />}
+      {printJob?.type === 'mjsSession' && <PrintableMjsSession session={printJob.data} />}
       {printJob?.type === 'qrPoster' && <PrintableQrPoster poster={printJob.data} />}
 
       {/* Interfaz principal oculta durante @media print */}
@@ -1055,6 +1098,31 @@ export default function App() {
             isOpen={db.portalSettings?.mjsStudyOpen !== false}
             syncing={!remoteLoaded}
           />
+        )}
+
+        {mode === 'gate-scanner' && gateRoute && (() => {
+          const resolvedEvent =
+            [...allUnifiedEvents, ...(db.customRegistrations || [])].find(
+              (e) => e.id === gateRoute.eventId || e.linkedQuickEventId === gateRoute.eventId
+            ) || null;
+          const regConfigs = db.eventRegistrationConfigs || {};
+          const resolvedConfig =
+            regConfigs[gateRoute.eventId] ||
+            (resolvedEvent?.id ? regConfigs[resolvedEvent.id] : null) ||
+            (resolvedEvent?.linkedQuickEventId
+              ? regConfigs[resolvedEvent.linkedQuickEventId]
+              : null);
+          return (
+            <PublicGateScannerView
+              event={resolvedEvent}
+              config={resolvedConfig}
+              syncing={!remoteLoaded}
+            />
+          );
+        })()}
+
+        {mode === 'view-pass' && passRoute && (
+          <PublicPassViewerView regId={passRoute.regId} />
         )}
 
         {mode === 'gate' && (
@@ -1219,6 +1287,7 @@ export default function App() {
                 unifiedEvents={scopedUnifiedEvents}
                 customRegistrations={db.customRegistrations || []}
                 eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+                portalSettings={db.portalSettings}
                 initialEventId={registrationCenterEventId}
                 onClearInitialEvent={() => setRegistrationCenterEventId('')}
                 canManageAll={isFullAdmin}
@@ -1252,8 +1321,11 @@ export default function App() {
               <MjsRepositoryView
                 resources={db.mjsResources}
                 role={backstageRole}
+                currentUser={currentUser}
                 onAddResource={handleAddMjsResource}
                 onDeleteResource={handleDeleteMjsResource}
+                onPrintSession={handlePrintMjsSession}
+                onToast={addToast}
               />
             )}
 
@@ -1306,11 +1378,11 @@ export default function App() {
               />
             )}
 
-            {backstageTab === 'bitacora' && (
+            {backstageTab === 'bitacora' && isFullAdmin && (
               <AuditLogView onToast={addToast} />
             )}
 
-            {backstageTab === 'perfil' && (
+            {backstageTab === 'perfil' && isFullAdmin && (
               <UsersProfileView
                 currentUser={currentUser}
                 onCurrentUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
@@ -1408,7 +1480,7 @@ export default function App() {
             <footer className="border-t border-slate-200 bg-white mt-12">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
                 <div className="font-semibold text-slate-700">
-                  Portal Pastoral · Colegio ESFER Salesianos Chihuahua (Glandorff · Kennedy ·
+                  Portal Pastoral · ESFER Salesianos Chihuahua (Glandorff · Kennedy ·
                   Cordilleras)
                 </div>
                 <div>«Buenos cristianos y honestos ciudadanos» · San Juan Bosco</div>

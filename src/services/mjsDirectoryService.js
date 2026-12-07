@@ -5,6 +5,7 @@ import {
   collection,
   addDoc,
   updateDoc,
+  setDoc,
   getDocs,
   deleteDoc,
   doc,
@@ -184,6 +185,33 @@ export const mjsDirectoryService = {
     }
     const filtered = readLocalDirectory().filter((m) => m.id !== memberId);
     writeLocalDirectory(filtered);
+  },
+
+  async setAnimatorAppAccess(member, authorized) {
+    const cleanEmail = String(member?.email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Este integrante necesita tener un correo electrónico guardado primero.');
+    }
+
+    const now = new Date().toISOString();
+    await this.updateMember(member.id, { appAccessAuthorized: Boolean(authorized) });
+
+    if (isFirebaseConfigured && firestoreDb) {
+      const authRef = doc(firestoreDb, 'mjsAuthorizedAnimators', cleanEmail);
+      if (authorized) {
+        await setDoc(authRef, {
+          email: cleanEmail,
+          memberId: member.id,
+          name: member.fullName || buildFullName(member),
+          plantel: member.plantel || 'General',
+          associations: Array.isArray(member.associations) ? member.associations : [],
+          authorized: true,
+          updatedAt: now,
+        });
+      } else {
+        await deleteDoc(authRef);
+      }
+    }
   },
 };
 

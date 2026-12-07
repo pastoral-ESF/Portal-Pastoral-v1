@@ -85,6 +85,12 @@ export function PublicMjsStudyView({ isOpen = true, syncing = false }) {
   const [attractiveActivities, setAttractiveActivities] = useState([]);
   const [convinceProposal, setConvinceProposal] = useState('');
 
+  // Interés opcional en unirse (Rutas B y C)
+  const [interestedInJoining, setInterestedInJoining] = useState('');
+  const [interestedGroups, setInterestedGroups] = useState([]);
+  const [contactName, setContactName] = useState('');
+  const [contactInfo, setContactInfo] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [closeHint, setCloseHint] = useState(false);
@@ -208,6 +214,26 @@ export function PublicMjsStudyView({ isOpen = true, syncing = false }) {
               barrierReasons,
               attractiveActivities,
               convinceProposal: convinceProposal.trim(),
+            }
+          : {}),
+        ...(routeType === 'former' || routeType === 'never'
+          ? {
+              interestedInJoining,
+              interestedGroups:
+                interestedInJoining === 'Sí, me interesa' ||
+                interestedInJoining === 'Tal vez más adelante'
+                  ? interestedGroups
+                  : [],
+              contactName:
+                interestedInJoining === 'Sí, me interesa' ||
+                interestedInJoining === 'Tal vez más adelante'
+                  ? contactName.trim()
+                  : '',
+              contactInfo:
+                interestedInJoining === 'Sí, me interesa' ||
+                interestedInJoining === 'Tal vez más adelante'
+                  ? contactInfo.trim()
+                  : '',
             }
           : {}),
       });
@@ -731,6 +757,107 @@ export function PublicMjsStudyView({ isOpen = true, syncing = false }) {
                   className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:outline-none focus:border-pastoral focus:bg-white"
                 />
               </div>
+            </section>
+          )}
+
+          {/* BLOQUE OPCIONAL DE INTERÉS EN UNIRSE (RUTAS B Y C) */}
+          {(routeType === 'former' || routeType === 'never') && (
+            <section className="rounded-3xl bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/70 border border-emerald-200 p-5 sm:p-6 shadow-card space-y-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-800">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>¿Te gustaría participar en algún grupo del MJS?</span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Pregunta opcional. Si te interesa que te invitemos o te pasemos horarios, puedes
+                  dejarnos tus datos; si prefieres mantener tu encuesta 100% anónima, déjalos en
+                  blanco.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {['Sí, me interesa', 'Tal vez más adelante', 'Por ahora no'].map((opt) => {
+                  const active = interestedInJoining === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setInterestedInJoining(opt)}
+                      className={`rounded-xl border px-3.5 py-2.5 text-xs font-extrabold transition-all ${
+                        active
+                          ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300'
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(interestedInJoining === 'Sí, me interesa' ||
+                interestedInJoining === 'Tal vez más adelante') && (
+                <div className="space-y-4 pt-2 border-t border-emerald-200/70">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-extrabold text-slate-700">
+                      ¿Qué asociación o grupo te llama la atención?{' '}
+                      <span className="text-slate-400 font-normal">(opcional)</span>
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[...MJS_DIRECTORY_ASSOCIATIONS, 'Todavía no sé / recomiéndenme uno'].map(
+                        (grp) => {
+                          const active = interestedGroups.includes(grp);
+                          return (
+                            <button
+                              key={grp}
+                              type="button"
+                              onClick={() =>
+                                toggleMulti(interestedGroups, setInterestedGroups, grp, 5)
+                              }
+                              className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                                active
+                                  ? 'bg-pastoral border-pastoral text-white'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:border-pastoral/40'
+                              }`}
+                            >
+                              {active ? '✓ ' : ''}
+                              {grp}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Tu nombre <span className="text-slate-400 font-normal">(opcional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        placeholder="Ej. Sofía Ramírez"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        WhatsApp o correo{' '}
+                        <span className="text-slate-400 font-normal">(opcional)</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={contactInfo}
+                        onChange={(e) => setContactInfo(e.target.value)}
+                        placeholder="Ej. 614 123 4567 o correo@gmail.com"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

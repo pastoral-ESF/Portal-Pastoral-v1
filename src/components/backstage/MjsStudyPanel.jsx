@@ -19,6 +19,7 @@ import {
   MessageSquareText,
   Compass,
   X,
+  UserPlus,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import {
@@ -197,6 +198,11 @@ export function MjsStudyPanel({
       (r.externalActivities || []).includes('Club deportivo por las tardes')
     ).length;
 
+    const interestedYes = filtered.filter((r) => r.interestedInJoining === 'Sí, me interesa');
+    const interestedMaybe = filtered.filter(
+      (r) => r.interestedInJoining === 'Tal vez más adelante'
+    );
+
     return {
       total,
       actives,
@@ -206,6 +212,8 @@ export function MjsStudyPanel({
       avgRecommend,
       parishCount,
       sportsCount,
+      interestedYes,
+      interestedMaybe,
       externalRows: countByOptions(
         filtered,
         (r) => r.externalActivities,
@@ -302,6 +310,10 @@ export function MjsStudyPanel({
       'Barreras / Motivos de No Participación',
       'Actividades Atractivas',
       'Qué lo convencería',
+      'Interés en unirse',
+      'Grupos de interés',
+      'Nombre (opcional)',
+      'Contacto (opcional)',
     ];
 
     const rows = filtered.map((r) => [
@@ -323,6 +335,10 @@ export function MjsStudyPanel({
       (r.barrierReasons || []).join(' | '),
       (r.attractiveActivities || []).join(' | '),
       r.convinceProposal || '',
+      r.interestedInJoining || '',
+      (r.interestedGroups || []).join(' | '),
+      r.contactName || '',
+      r.contactInfo || '',
     ]);
 
     const csv =
@@ -663,6 +679,102 @@ export function MjsStudyPanel({
           />
         </div>
       </section>
+
+      {/* Interesados en unirse al MJS */}
+      {(stats.interestedYes.length > 0 || stats.interestedMaybe.length > 0) && (
+        <section className="rounded-3xl bg-emerald-50/70 border border-emerald-200 p-5 shadow-card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-black text-emerald-950 flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-emerald-600" />
+                <span>
+                  Interesados en participar en el MJS (
+                  {stats.interestedYes.length + stats.interestedMaybe.length})
+                </span>
+              </h3>
+              <p className="text-xs text-emerald-800 mt-0.5">
+                {stats.interestedYes.length} dijeron <strong>“Sí, me interesa”</strong> ·{' '}
+                {stats.interestedMaybe.length} dijeron <strong>“Tal vez más adelante”</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[...stats.interestedYes, ...stats.interestedMaybe].map((r) => {
+              const rawDigits = String(r.contactInfo || '').replace(/\D/g, '');
+              const waDigits =
+                rawDigits.length === 10
+                  ? `52${rawDigits}`
+                  : rawDigits.length >= 11
+                    ? rawDigits
+                    : '';
+              const waInviteUrl = waDigits
+                ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
+                    `¡Hola${r.contactName ? ` ${r.contactName}` : ''}! 👋 Vimos en el Estudio del MJS que te gustaría conocer más sobre nuestros grupos en ESFER Salesianos. ¿Te gustaría que te pasemos los horarios e invitación?`
+                  )}`
+                : '';
+
+              return (
+                <div
+                  key={r.id}
+                  className="rounded-2xl bg-white border border-emerald-200/80 p-3.5 space-y-2 shadow-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          r.interestedInJoining === 'Sí, me interesa'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {r.interestedInJoining}
+                      </span>
+                      <div className="text-xs font-black text-slate-900 mt-1">
+                        {r.contactName || 'Anónimo'}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500">
+                        {r.plantel} · {r.level}
+                      </div>
+                    </div>
+                  </div>
+
+                  {(r.interestedGroups || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {r.interestedGroups.map((g) => (
+                        <span
+                          key={g}
+                          className="rounded-md bg-pastoral/10 text-pastoral-deep px-2 py-0.5 text-[10px] font-extrabold"
+                        >
+                          {g}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {r.contactInfo && (
+                    <div className="text-[11px] font-bold text-slate-700 break-all">
+                      Contacto: {r.contactInfo}
+                    </div>
+                  )}
+
+                  {waInviteUrl && (
+                    <a
+                      href={waInviteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-extrabold text-xs py-2 transition-colors"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Invitar por WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Muro de Comentarios y Propuestas */}
       <section className="rounded-3xl bg-white border border-slate-200 p-5 shadow-card space-y-4">

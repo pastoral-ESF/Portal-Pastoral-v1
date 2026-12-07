@@ -6,6 +6,7 @@ import {
   addDoc,
   setDoc,
   updateDoc,
+  getDoc,
   getDocs,
   deleteDoc,
   doc,
@@ -56,6 +57,25 @@ export const REGISTRATION_MJS_OPTIONS = [
 ];
 
 export const SHIRT_SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+
+export const DEFAULT_ACCESS_PASS_CONFIG = {
+  enabled: false,
+  allowAlumni: false,
+  requireApprovalForAlumni: true,
+  requireStudentRoster: true,
+  maxPassesPerStudent: 4,
+  gatePinEnabled: false,
+  gatePin: '',
+  sessions: [
+    { id: 'ses-lunes', label: 'Lunes por la tarde' },
+    { id: 'ses-viernes', label: 'Viernes por la tarde' },
+  ],
+};
+
+export function generatePassCode(prefix = 'ESFER') {
+  const num = Math.floor(10000 + Math.random() * 90000);
+  return `${prefix}-${num}`;
+}
 
 function readLocalRegistrations() {
   try {
@@ -127,6 +147,15 @@ export const registrationService = {
     return readLocalRegistrations().filter((r) => r.eventId === eventId);
   },
 
+  async getRegistrationById(regId) {
+    if (!regId) return null;
+    if (isFirebaseConfigured && firestoreDb) {
+      const snap = await getDoc(doc(firestoreDb, 'registrations', regId));
+      return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+    }
+    return readLocalRegistrations().find((r) => r.id === regId) || null;
+  },
+
   async updateRegistration(regId, updates) {
     const clean = JSON.parse(JSON.stringify({ ...updates, updatedAt: new Date().toISOString() }));
     if (isFirebaseConfigured && firestoreDb) {
@@ -137,6 +166,23 @@ export const registrationService = {
       r.id === regId ? { ...r, ...clean } : r
     );
     writeLocalRegistrations(next);
+  },
+
+  async recordSessionCheckIn(regId, existingCheckIns = {}, sessionId = 'general') {
+    const prev = existingCheckIns?.[sessionId] || null;
+    const nextCheckIns = {
+      ...(existingCheckIns || {}),
+      [sessionId]: {
+        checkedInAt: new Date().toISOString(),
+        firstCheckedInAt: prev?.firstCheckedInAt || new Date().toISOString(),
+        count: (prev?.count || 0) + 1,
+      },
+    };
+    await this.updateRegistration(regId, {
+      attended: true,
+      checkIns: nextCheckIns,
+    });
+    return nextCheckIns;
   },
 
   async deleteRegistration(regId) {
@@ -180,4 +226,14 @@ export const registrationService = {
 export function buildRegistrationLink(eventId) {
   if (typeof window === 'undefined') return '';
   return `${window.location.origin}/registro/#registro=${encodeURIComponent(eventId)}`;
+}
+
+export function buildGateScannerLink(eventId) {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}/#puerta=${encodeURIComponent(eventId)}`;
+}
+
+export function buildPublicPassLink(regId) {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}/#pase=${encodeURIComponent(regId)}`;
 }

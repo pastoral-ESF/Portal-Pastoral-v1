@@ -4,6 +4,7 @@
 
 import {
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
   EmailAuthProvider,
@@ -78,21 +79,49 @@ async function fetchOrCreateFirebaseProfile(firebaseUser, fallbackRole = ROLES.C
       name: data.name || firebaseUser.displayName || firebaseUser.email.split('@')[0],
       role: data.role || fallbackRole,
       plantel: data.plantel || 'General',
+      mjsAssociations: Array.isArray(data.mjsAssociations) ? data.mjsAssociations : [],
       authSource: 'firebase',
     };
   }
 
-  const profile = {
-    uid: firebaseUser.uid,
-    email: firebaseUser.email,
-    name: firebaseUser.displayName || firebaseUser.email.split('@')[0],
-    role: fallbackRole,
-    plantel: 'General',
-    createdAt: new Date().toISOString(),
-  };
+  // Verificar si el correo corresponde a un Animador MJS autorizado antes de crear el perfil
+  const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
+  let animatorAuth = null;
+  if (cleanEmail) {
+    try {
+      const authSnap = await getDoc(doc(firestoreDb, 'mjsAuthorizedAnimators', cleanEmail));
+      if (authSnap.exists() && authSnap.data()?.authorized === true) {
+        animatorAuth = authSnap.data();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const profile = animatorAuth
+    ? {
+        uid: firebaseUser.uid,
+        email: cleanEmail,
+        name: animatorAuth.name || firebaseUser.displayName || cleanEmail.split('@')[0],
+        role: ROLES.ANIMADOR,
+        plantel: animatorAuth.plantel || 'General',
+        mjsAssociations: Array.isArray(animatorAuth.associations)
+          ? animatorAuth.associations
+          : [],
+        createdAt: new Date().toISOString(),
+      }
+    : {
+        uid: firebaseUser.uid,
+        email: firebaseUser.email,
+        name: firebaseUser.displayName || firebaseUser.email.split('@')[0],
+        role: fallbackRole,
+        plantel: 'General',
+        mjsAssociations: [],
+        createdAt: new Date().toISOString(),
+      };
 
   try {
-    await setDoc(userRef, profile);
+    await setDoc(userRef, profile, { merge: true });
   } catch (err) {
     console.warn('No se pudo crear perfil en Firestore (revisa reglas de seguridad):', err);
   }
@@ -161,6 +190,85 @@ export const authService = {
     return sessionUser;
   },
 
+  async activateAnimatorAccount({ email, password }) {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanPassword = (password || '').trim();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Escribe un correo electrónico válido.');
+    }
+    if (cleanPassword.length < 6) {
+      throw new Error('Tu contraseña debe tener al menos 6 caracteres.');
+    }
+
+    if (isFirebaseConfigured && auth && firestoreDb) {
+      // 1. Verificar que el correo esté autorizado por Coordinación en el Directorio MJS
+      const authDocRef = doc(firestoreDb, 'mjsAuthorizedAnimators', cleanEmail);
+      let authSnap;
+      try {
+        authSnap = await getDoc(authDocRef);
+      } catch (err) {
+        console.error('Error leyendo mjsAuthorizedAnimators:', err);
+        throw new Error(
+          `No se pudo verificar tu autorización (${err?.code || 'red'}). Intenta de nuevo en unos segundos.`
+        );
+      }
+      if (!authSnap.exists() || authSnap.data()?.authorized !== true) {
+        throw new Error(
+          'Este correo aún no está autorizado como Animador MJS. Pide a Coordinación de Pastoral que active tu acceso en el Directorio MJS.'
+        );
+      }
+
+      const authData = authSnap.data();
+
+      // 2. Crear cuenta en Firebase Authentication
+      let cred;
+      try {
+        cred = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+      } catch (err) {
+        console.error('Error en createUserWithEmailAndPassword:', err);
+        if (err?.code === 'auth/email-already-in-use') {
+          throw new Error(
+            'Este correo ya tiene una cuenta activada. Cambia a "Ya tengo cuenta" e ingresa con tu contraseña.'
+          );
+        }
+        if (err?.code === 'auth/weak-password') {
+          throw new Error('La contraseña es muy débil. Usa al menos 6 caracteres.');
+        }
+        if (err?.code === 'auth/invalid-email') {
+          throw new Error('El formato del correo electrónico no es válido.');
+        }
+        if (
+          err?.code === 'auth/operation-not-allowed' ||
+          err?.code === 'auth/admin-restricted-operation'
+        ) {
+          throw new Error(
+            'La creación de cuentas está bloqueada en Firebase Authentication. En Firebase Console → Authentication → Settings → User actions, activa "Enable create (sign-up)".'
+          );
+        }
+        throw new Error(
+          `Error de autenticación (${err?.code || 'desconocido'}). Verifica tu correo e intenta de nuevo.`
+        );
+      }
+
+      // 3. Crear perfil en Firestore con rol Animador MJS y asociaciones vinculadas
+      const profile = {
+        uid: cred.user.uid,
+        email: cleanEmail,
+        name: authData.name || cleanEmail.split('@')[0],
+        role: ROLES.ANIMADOR,
+        plantel: authData.plantel || 'General',
+        mjsAssociations: Array.isArray(authData.associations) ? authData.associations : [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(doc(firestoreDb, 'users', cred.user.uid), profile, { merge: true });
+      return { ...profile, authSource: 'firebase' };
+    }
+
+    throw new Error('La activación de cuentas de animadores requiere conexión a Firebase.');
+  },
+
   async verifyCurrentPassword(password) {
     const cleanPassword = (password || '').trim();
     if (!cleanPassword) {
@@ -226,6 +334,9 @@ export const authService = {
       name: (updates.name || '').trim(),
       plantel: updates.plantel || 'General',
       ...(updates.role ? { role: updates.role } : {}),
+      ...(Array.isArray(updates.mjsAssociations)
+        ? { mjsAssociations: updates.mjsAssociations }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
 

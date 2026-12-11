@@ -29,6 +29,11 @@ import {
 } from '../../services/registrationService';
 import { studentRosterService } from '../../services/studentRosterService';
 import {
+  getAllPermitCampaigns,
+  DEFAULT_RETIRO_CAMPAIGN,
+} from '../../services/transportPermitService';
+import { PLANTELES } from '../../constants/config';
+import {
   formatPermissionDateLabel,
   buildDefaultPermissionBody,
 } from './PrintablePermissionSlip';
@@ -52,15 +57,25 @@ const FIELD_TOGGLES = [
 export function EventRegistrationModal({
   open,
   event,
+  portalSettings = null,
+  onSavePortalSettings,
   config,
   onClose,
   onSaveConfig,
+  onUpdateCustomEvent,
   onPrintQrPoster,
   onPrintPermissionSlip,
   onOpenCenter,
   onToast,
 }) {
+  const permitCampaigns = useMemo(() => getAllPermitCampaigns(portalSettings), [portalSettings]);
+  const canEditEventMeta = Boolean(event?.id && onUpdateCustomEvent);
+  const [editTitle, setEditTitle] = useState('');
+  const [editPlantel, setEditPlantel] = useState('General');
+  const [editDate, setEditDate] = useState('');
+  const [editLocation, setEditLocation] = useState('');
   const [enabled, setEnabled] = useState(true);
+  const [linkedPermitCampaignId, setLinkedPermitCampaignId] = useState('');
   const [maxCapacity, setMaxCapacity] = useState('');
   const [deadline, setDeadline] = useState('');
   const [instructions, setInstructions] = useState('');
@@ -85,7 +100,12 @@ export function EventRegistrationModal({
 
   useEffect(() => {
     if (!open || !event) return;
+    setEditTitle(event.title || '');
+    setEditPlantel(event.plantel || 'General');
+    setEditDate(event.date || '');
+    setEditLocation(event.location || '');
     setEnabled(config?.enabled ?? true);
+    setLinkedPermitCampaignId(config?.linkedPermitCampaignId || '');
     setMaxCapacity(config?.maxCapacity ? String(config.maxCapacity) : '');
     setDeadline(config?.deadline || '');
     setInstructions(config?.instructions || '');
@@ -157,6 +177,7 @@ export function EventRegistrationModal({
 
   const buildConfigPayload = () => ({
     enabled,
+    linkedPermitCampaignId: linkedPermitCampaignId || '',
     maxCapacity: Number(maxCapacity) > 0 ? Number(maxCapacity) : 0,
     deadline: deadline || '',
     instructions: instructions.trim(),
@@ -174,6 +195,15 @@ export function EventRegistrationModal({
   };
 
   const handleSave = () => {
+    if (canEditEventMeta && editTitle.trim()) {
+      onUpdateCustomEvent({
+        ...event,
+        title: editTitle.trim(),
+        plantel: editPlantel || 'General',
+        date: editDate || '',
+        location: editLocation.trim(),
+      });
+    }
     onSaveConfig(event.id, buildConfigPayload());
     if (onToast) {
       onToast(
@@ -243,6 +273,137 @@ export function EventRegistrationModal({
           >
             {enabled ? 'Abierto (Clic para cerrar)' : 'Cerrado (Clic para abrir)'}
           </button>
+        </div>
+
+        {/* Editar datos del evento (conserva el mismo enlace QR e inscritos) */}
+        {canEditEventMeta && (
+          <div className="rounded-2xl bg-indigo-50/50 border border-indigo-200/80 p-3.5 space-y-2.5">
+            <div className="text-[11px] font-black uppercase tracking-wider text-indigo-900">
+              Datos del Evento (sin cambiar el enlace QR ni perder inscritos)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-6">
+                <label className="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">
+                  Título del evento *
+                </label>
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold focus:outline-none focus:border-pastoral"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">
+                  Plantel
+                </label>
+                <select
+                  value={editPlantel}
+                  onChange={(e) => setEditPlantel(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold focus:outline-none focus:border-pastoral"
+                >
+                  {PLANTELES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">
+                  Fecha
+                </label>
+                <input
+                  type="date"
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold focus:outline-none focus:border-pastoral"
+                />
+              </div>
+              <div className="sm:col-span-12">
+                <label className="block text-[10px] font-extrabold text-slate-600 uppercase mb-1">
+                  Lugar / Sede (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={editLocation}
+                  onChange={(e) => setEditLocation(e.target.value)}
+                  placeholder="Ej. Auditorio Plantel Cordilleras"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Vincular con Permiso Digital / Carta Responsiva (Inscripción -> Firma Papá por WhatsApp -> Pase) */}
+        <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-3.5 space-y-2">
+          <div className="text-[11px] font-black uppercase tracking-wider text-violet-950">
+            Vincular con Permiso Digital / Carta Responsiva (opcional)
+          </div>
+          <p className="text-[11px] text-violet-900/90 leading-relaxed">
+            Si eliges un permiso digital aquí, al inscribirse un alumno verá un botón directo para{' '}
+            <strong>enviar el enlace prellenado a su papá/mamá por WhatsApp</strong> (y si es mayor
+            de edad podrá firmar él mismo). Cuando firme, aparecerá automáticamente como{' '}
+            <strong>Permiso firmado</strong> en tu lista.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <select
+              value={linkedPermitCampaignId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setLinkedPermitCampaignId(nextId);
+                if (nextId) {
+                  setFields((prev) => ({ ...prev, trackPermission: true, askAge: true }));
+                }
+              }}
+              className="flex-1 rounded-xl border border-violet-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-violet-600"
+            >
+              <option value="">Sin permiso digital vinculado</option>
+              {permitCampaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.eventTitle} ({c.templateType === 'retiro' ? 'Retiro / Experiencia' : 'Semana Cultural'})
+                </option>
+              ))}
+            </select>
+            {onSavePortalSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  const newId = `perm-${Date.now().toString(36)}`;
+                  const newCampaign = {
+                    ...DEFAULT_RETIRO_CAMPAIGN,
+                    id: newId,
+                    eventTitle: (editTitle || event.title || 'Experiencia Pastoral').trim(),
+                    eventDatesText: editDate || event.date || '',
+                    locationText: (editLocation || event.location || '').trim(),
+                    scheduleText:
+                      event.startTime && event.endTime
+                        ? `${event.startTime} a ${event.endTime}`
+                        : event.startTime || '',
+                    enabled: true,
+                  };
+                  const existing = Array.isArray(portalSettings?.transportPermitCampaigns)
+                    ? portalSettings.transportPermitCampaigns
+                    : [];
+                  onSavePortalSettings({
+                    ...(portalSettings || {}),
+                    transportPermitCampaigns: [newCampaign, ...existing],
+                  });
+                  setLinkedPermitCampaignId(newId);
+                  setFields((prev) => ({ ...prev, trackPermission: true, askAge: true }));
+                  onToast?.(
+                    `Permiso Digital "${newCampaign.eventTitle}" creado y vinculado. Presiona "Guardar" abajo.`,
+                    'success'
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-extrabold text-xs px-3.5 py-2 shrink-0 shadow-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Crear permiso para este evento</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 1. Cupo, fecha límite e indicaciones */}

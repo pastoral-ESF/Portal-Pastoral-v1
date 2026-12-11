@@ -7,6 +7,7 @@ import {
   updateDoc,
   setDoc,
   getDocs,
+  getDoc,
   deleteDoc,
   doc,
   query,
@@ -76,6 +77,72 @@ export function normalizePersonKey(str = '') {
     .trim();
 }
 
+export function buildMjsLookupKey(fullName = '', phoneOrLast4 = '') {
+  const digits = String(phoneOrLast4 || '').replace(/\D/g, '');
+  const last4 = digits.slice(-4);
+  const tokens = normalizePersonKey(fullName)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2)
+    .sort();
+  if (tokens.length < 2 || last4.length < 4) return '';
+  return `${tokens.join('_')}__${last4}`;
+}
+
+export function buildMjsNameBirthKey(fullName = '', birthDate = '') {
+  const tokens = normalizePersonKey(fullName)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2)
+    .sort();
+  const cleanDate = String(birthDate || '').trim().slice(0, 10);
+  if (tokens.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return '';
+  return `nb__${tokens.join('_')}__${cleanDate}`;
+}
+
+function buildLookupPayload(member) {
+  const fullName = member.fullName || buildFullName(member);
+  return {
+    memberId: member.id || '',
+    fullName,
+    birthDate: member.birthDate || '',
+    plantel: member.plantel || '',
+    associations: Array.isArray(member.associations) ? member.associations : [],
+    mjsRole: member.mjsRole || 'Integrante',
+    phone: member.phone || '',
+    email: member.email || '',
+    emergencyContactName: member.emergencyContactName || '',
+    emergencyContactRelationship: member.emergencyContactRelationship || '',
+    emergencyContactPhone: member.emergencyContactPhone || '',
+    allergies: member.allergies || 'Ninguna',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function writeLookupEntry(member) {
+  if (!isFirebaseConfigured || !firestoreDb) return;
+  const fullName = member?.fullName || buildFullName(member || {});
+  const payload = buildLookupPayload(member);
+  const phoneKey = buildMjsLookupKey(fullName, member?.phone || '');
+  const nbKey = buildMjsNameBirthKey(fullName, member?.birthDate || '');
+  const writes = [];
+  if (phoneKey) {
+    writes.push(
+      setDoc(doc(firestoreDb, 'mjsDirectoryLookup', phoneKey), payload).catch(() => {})
+    );
+  }
+  if (nbKey) {
+    writes.push(
+      setDoc(doc(firestoreDb, 'mjsDirectoryLookup', nbKey), {
+        memberId: payload.memberId,
+        fullName: payload.fullName,
+        updatedAt: payload.updatedAt,
+      }).catch(() => {})
+    );
+  }
+  if (writes.length > 0) await Promise.all(writes);
+}
+
 /**
  * Redimensiona y recorta al centro una foto (cámara o galería) a un cuadrado 256x256 JPEG (~15 KB)
  * para guardarla en Firestore de forma ligera y rápida.
@@ -128,7 +195,9 @@ export const mjsDirectoryService = {
 
     if (isFirebaseConfigured && firestoreDb) {
       const ref = await addDoc(collection(firestoreDb, 'mjsDirectory'), clean);
-      return { id: ref.id, ...clean };
+      const created = { id: ref.id, ...clean };
+      await writeLookupEntry(created);
+      return created;
     }
 
     const localItem = {
@@ -169,6 +238,7 @@ export const mjsDirectoryService = {
 
     if (isFirebaseConfigured && firestoreDb) {
       await updateDoc(doc(firestoreDb, 'mjsDirectory', memberId), clean);
+      await writeLookupEntry({ id: memberId, ...clean });
       return;
     }
 
@@ -185,6 +255,58 @@ export const mjsDirectoryService = {
     }
     const filtered = readLocalDirectory().filter((m) => m.id !== memberId);
     writeLocalDirectory(filtered);
+  },
+
+  async syncAllLookupEntries(members = []) {
+    if (!isFirebaseConfigured || !firestoreDb || !Array.isArray(members)) return;
+    await Promise.all(members.map((m) => writeLookupEntry(m)));
+  },
+
+  async checkDuplicateMember({ fullName = '', phone = '', birthDate = '' } = {}) {
+    const phoneKey = buildMjsLookupKey(fullName, phone);
+    const nbKey = buildMjsNameBirthKey(fullName, birthDate);
+    if (isFirebaseConfigured && firestoreDb) {
+      try {
+        if (phoneKey) {
+          const s1 = await getDoc(doc(firestoreDb, 'mjsDirectoryLookup', phoneKey));
+          if (s1.exists()) return true;
+        }
+        if (nbKey) {
+          const s2 = await getDoc(doc(firestoreDb, 'mjsDirectoryLookup', nbKey));
+          if (s2.exists()) return true;
+        }
+      } catch {
+        return false;
+      }
+      return false;
+    }
+    const local = readLocalDirectory();
+    return local.some((m) => {
+      const mName = m.fullName || buildFullName(m);
+      return (
+        (phoneKey && buildMjsLookupKey(mName, m.phone || '') === phoneKey) ||
+        (nbKey && buildMjsNameBirthKey(mName, m.birthDate || '') === nbKey)
+      );
+    });
+  },
+
+  async lookupMemberForQuickReg(fullName = '', last4Digits = '') {
+    const key = buildMjsLookupKey(fullName, last4Digits);
+    if (!key) return null;
+    if (isFirebaseConfigured && firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'mjsDirectoryLookup', key));
+        if (snap.exists()) return snap.data();
+      } catch {
+        return null;
+      }
+      return null;
+    }
+    const local = readLocalDirectory();
+    const found = local.find(
+      (m) => buildMjsLookupKey(m.fullName || buildFullName(m), m.phone || '') === key
+    );
+    return found ? buildLookupPayload(found) : null;
   },
 
   async setAnimatorAppAccess(member, authorized) {

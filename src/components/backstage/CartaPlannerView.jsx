@@ -287,6 +287,7 @@ function buildFormFromIntent(intent, restrictedPlantel) {
 export function CartaPlannerView({
   cartas,
   pepsalDoc,
+  currentUser = null,
   restrictedPlantel,
   initialEditingCarta,
   onClearInitialEdit,
@@ -309,6 +310,30 @@ export function CartaPlannerView({
   const [mode, setMode] = useState(initialEditingCarta ? 'form' : 'list'); // 'list' | 'form'
   const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'En planeación' | 'Aprobado' | 'Realizado'
   const [plantelFilter, setPlantelFilter] = useState('Todos');
+  const [onlyMyAssigned, setOnlyMyAssigned] = useState(false);
+
+  const isAssignedToMe = (c) => {
+    if (!c || !currentUser?.name) return false;
+    const norm = (s = '') =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const myName = norm(currentUser.name);
+    if (!myName) return false;
+    const myFirstTwo = myName.split(' ').slice(0, 2).join(' ');
+    const match = (cand = '') => {
+      const cn = norm(cand);
+      if (!cn) return false;
+      return cn === myName || cn.includes(myName) || myName.includes(cn) || (myFirstTwo.length >= 5 && cn.includes(myFirstTwo));
+    };
+    if (Array.isArray(c.responsibleNames) && c.responsibleNames.some(match)) return true;
+    if (c.responsibleName && String(c.responsibleName).split(',').some(match)) return true;
+    if (c.designer && match(c.designer)) return true;
+    return false;
+  };
   const [plantaFisicaCarta, setPlantaFisicaCarta] = useState(null);
   const [duplicatingCarta, setDuplicatingCarta] = useState(null);
   const [targetPlanteles, setTargetPlanteles] = useState([]);
@@ -753,13 +778,17 @@ export function CartaPlannerView({
   };
 
   if (mode === 'list') {
-    const plantelScoped =
+    const myAssignedCount = cartas.filter(isAssignedToMe).length;
+    const plantelScopedBase =
       !restrictedPlantel && plantelFilter !== 'Todos'
         ? cartas.filter((c) => {
             const p = c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : c.plantel;
             return p === plantelFilter;
           })
         : cartas;
+    const plantelScoped = onlyMyAssigned
+      ? plantelScopedBase.filter(isAssignedToMe)
+      : plantelScopedBase;
 
     const sortByNearestDate = (a, b) => {
       const da = a.date || '9999-12-31';
@@ -958,9 +987,23 @@ export function CartaPlannerView({
             ))}
           </div>
 
-          {!restrictedPlantel && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['Todos', 'Glandorff', 'Kennedy', 'Cordilleras', 'General'].map((p) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {currentUser?.name && (
+              <button
+                type="button"
+                onClick={() => setOnlyMyAssigned((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border transition-all ${
+                  onlyMyAssigned
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-400'
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                <span>Mis asignadas ({myAssignedCount})</span>
+              </button>
+            )}
+            {!restrictedPlantel &&
+              ['Todos', 'Glandorff', 'Kennedy', 'Cordilleras', 'General'].map((p) => (
                 <button
                   key={p}
                   type="button"
@@ -974,8 +1017,7 @@ export function CartaPlannerView({
                   {p}
                 </button>
               ))}
-            </div>
-          )}
+          </div>
         </div>
 
         {statusSections.length === 0 || statusSections.every((s) => s.items.length === 0) ? (

@@ -156,4 +156,118 @@ export const automationService = {
       config,
     });
   },
+
+  async sendPayrollReportPdf(portalSettings, { report, recipients = '' }) {
+    const logos = await getInlineLogos();
+    return callAppsScript(portalSettings, 'sendPayrollReportPdf', {
+      report,
+      recipients,
+      logos,
+    });
+  },
+
+  async notifyParentGateMovement(portalSettings, { permit, campaignSettings = {}, movement }) {
+    if (!permit || !movement?.type) {
+      return { sent: false, reason: 'Sin datos de movimiento' };
+    }
+    if (campaignSettings?.notifyParentOnScan === false) {
+      return { sent: false, reason: 'Avisos por correo desactivados en Configurar' };
+    }
+    if (permit.participantType === 'adult') {
+      return { sent: false, reason: 'Participante mayor de edad (no envía aviso a papás)' };
+    }
+    const toEmail = String(permit.parentEmail || '').trim();
+    if (!toEmail || !toEmail.includes('@')) {
+      return { sent: false, reason: 'Permiso sin correo de papá/mamá registrado' };
+    }
+    if (!this.isConfigured(portalSettings)) {
+      return { sent: false, reason: 'Google Apps Script no configurado en Administración' };
+    }
+
+    const isEntry = movement.type === 'ENTRADA';
+    const isExitReturn = campaignSettings?.scanOrder === 'exit_return';
+    const dt = movement.at ? new Date(movement.at) : new Date();
+    const timeStr = dt.toLocaleTimeString('es-MX', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const dateStr = dt.toLocaleDateString('es-MX', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const eventTitle = campaignSettings?.eventTitle || permit.eventTitle || 'Actividad Pastoral';
+    const location = campaignSettings?.locationText || permit.locationText || '';
+
+    const emailTitle = isExitReturn
+      ? isEntry
+        ? `🏫 REGRESO AL PLANTEL (${timeStr}) · ${permit.studentName} · ${eventTitle}`
+        : `🚌 SALIDA DEL PLANTEL (${timeStr}) · ${permit.studentName} · ${eventTitle}`
+      : isEntry
+        ? `✅ ENTRADA registrada (${timeStr}) · ${permit.studentName} · ${eventTitle}`
+        : `👋 SALIDA registrada (${timeStr}) · ${permit.studentName} · ${eventTitle}`;
+
+    const movementLabel = isExitReturn
+      ? isEntry
+        ? 'REGRESO AL PLANTEL'
+        : 'SALIDA DEL PLANTEL'
+      : isEntry
+        ? 'ENTRADA a la actividad'
+        : 'SALIDA de la actividad';
+
+    const emailInstructions = isExitReturn
+      ? isEntry
+        ? `Hola ${permit.parentName || 'familia'}: te confirmamos que ${permit.studentName} regresó al plantel de "${eventTitle}" hoy a las ${timeStr}. ¡Gracias por tu confianza en ESFER Salesianos!`
+        : `Hola ${permit.parentName || 'familia'}: te confirmamos que ${permit.studentName} salió del plantel rumbo a "${location || eventTitle}" (${eventTitle}) hoy a las ${timeStr}. Al regresar al plantel te enviaremos otro aviso.`
+      : isEntry
+        ? `Hola ${permit.parentName || 'familia'}: te confirmamos que ${permit.studentName} registró su ENTRADA a "${eventTitle}" hoy a las ${timeStr}${location ? ` en ${location}` : ''}. ¡Gracias por tu confianza en ESFER Salesianos!`
+        : `Hola ${permit.parentName || 'familia'}: te informamos que ${permit.studentName} registró su SALIDA de "${eventTitle}" hoy a las ${timeStr}${location ? ` (${location})` : ''}. Si tienes alguna duda, comunícate con el Departamento de Pastoral.`;
+
+    const emailHeading = isExitReturn
+      ? isEntry
+        ? '🏫 Regreso al Plantel Registrado'
+        : '🚌 Salida del Plantel Registrada'
+      : isEntry
+        ? '✅ Entrada Registrada'
+        : '👋 Salida Registrada';
+
+    const emailHeaderBg = isEntry
+      ? 'linear-gradient(135deg,#065f46,#047857)'
+      : 'linear-gradient(135deg,#141D4F,#2B3890)';
+
+    await this.sendRegistrationConfirmation(portalSettings, {
+      event: {
+        id: campaignSettings?.id || permit.campaignId || 'puerta',
+        title: eventTitle,
+        date: dateStr,
+        startTime: timeStr,
+        endTime: '',
+        location: location || 'ESFER Salesianos Chihuahua',
+        plantel: permit.plantel || 'General',
+      },
+      registration: {
+        id: permit.id || '',
+        fullName: permit.parentName || `Familia de ${permit.studentName}`,
+        email: toEmail,
+        plantel: permit.plantel || '',
+        gradeGroup: permit.gradeGroup || '',
+        customAnswers: [
+          { id: 'alumno', label: 'Alumno(a)', value: permit.studentName || '' },
+          { id: 'movimiento', label: 'Movimiento', value: movementLabel },
+          { id: 'folio', label: 'Folio del pase', value: permit.permitCode || '' },
+        ],
+      },
+      config: {
+        emailSubject: `${emailTitle} — Pastoral ESFER`,
+        emailBadge: 'Control de Puerta · Pastoral ESFER Salesianos',
+        emailHeading,
+        emailHeaderBg,
+        emailIntro: emailInstructions,
+        emailInstructionsLabel: 'Aviso de Pastoral:',
+        instructions: 'Si tienes alguna duda sobre este movimiento, comunícate con el Departamento de Pastoral.',
+      },
+    });
+    return { sent: true, email: toEmail };
+  },
 };

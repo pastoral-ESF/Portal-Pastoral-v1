@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { registrationService } from '../../services/registrationService';
+import { createVideoQrReader } from '../../utils/qrCameraScanner';
 
 export function AccessPassScannerModal({
   open = true,
@@ -240,6 +241,9 @@ export function AccessPassScannerModal({
     }
   };
 
+  const validateRef = useRef(null);
+  validateRef.current = validateAndCheckIn;
+
   const handleManualSubmit = (e) => {
     e.preventDefault();
     if (!scanInput.trim()) return;
@@ -254,15 +258,10 @@ export function AccessPassScannerModal({
       setCameraError('Tu navegador no permite abrir la cámara aquí. Usa el lector USB o la búsqueda.');
       return;
     }
-    if (typeof window.BarcodeDetector === 'undefined') {
-      setCameraError(
-        'Este navegador no incluye lector QR integrado (funciona nativo en Chrome/Android/Edge). Puedes usar lector USB o búsqueda por nombre abajo.'
-      );
-      return;
-    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
       });
       streamRef.current = stream;
       setCameraActive(true);
@@ -273,24 +272,24 @@ export function AccessPassScannerModal({
         }
       }, 80);
 
-      const detector = new window.BarcodeDetector({
-        formats: ['qr_code', 'code_39', 'code_128'],
-      });
+      const reader = createVideoQrReader();
 
       const scanLoop = async () => {
         if (!streamRef.current) return;
         try {
           if (videoRef.current && videoRef.current.readyState >= 2) {
-            const codes = await detector.detect(videoRef.current);
-            if (codes && codes.length > 0 && codes[0].rawValue) {
-              validateAndCheckIn(codes[0].rawValue);
+            const rawValue = await reader.detect(videoRef.current);
+            if (rawValue && String(rawValue).trim().length >= 5) {
+              await validateRef.current?.(rawValue);
             }
           }
         } catch {
           // ignore frame errors
         }
         if (streamRef.current) {
-          requestAnimationFrame(scanLoop);
+          setTimeout(() => {
+            if (streamRef.current) requestAnimationFrame(scanLoop);
+          }, 150);
         }
       };
       requestAnimationFrame(scanLoop);

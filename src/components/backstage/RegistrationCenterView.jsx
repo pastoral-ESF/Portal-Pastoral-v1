@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ClipboardList,
   RefreshCw,
@@ -19,6 +19,8 @@ import {
   Lock,
   ScanLine,
   X,
+  Car,
+  MessageCircle,
 } from 'lucide-react';
 import {
   registrationService,
@@ -26,17 +28,20 @@ import {
   REGISTRATION_LEVEL_OPTIONS,
   REGISTRATION_MJS_OPTIONS,
 } from '../../services/registrationService';
+import { buildTransportPermitLink } from '../../services/transportPermitService';
 import { automationService } from '../../services/automationService';
 import { authService } from '../../services/authService';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { Modal } from '../common/Modal';
 import { AccessPassScannerModal } from './AccessPassScannerModal';
+import { TransportPermitsPanel } from './TransportPermitsPanel';
 
 export function RegistrationCenterView({
   unifiedEvents = [],
   customRegistrations = [],
   eventRegistrationConfigs = {},
   portalSettings = null,
+  onSavePortalSettings,
   initialEventId = '',
   onClearInitialEvent,
   canManageAll = false,
@@ -48,6 +53,11 @@ export function RegistrationCenterView({
   onPrintAttendanceList,
   onToast,
 }) {
+  const [centerTab, setCenterTab] = useState('inscripciones'); // 'inscripciones' | 'traslados'
+  const [targetPermitCampaignId, setTargetPermitCampaignId] = useState('');
+  const [masterPinOpen, setMasterPinOpen] = useState(false);
+  const [masterPinDraft, setMasterPinDraft] = useState(() => portalSettings?.masterGatePin || '');
+  const selectedSectionRef = useRef(null);
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [eventFilter, setEventFilter] = useState(initialEventId || '');
@@ -79,6 +89,9 @@ export function RegistrationCenterView({
     if (initialEventId) {
       setEventFilter(initialEventId);
       if (onClearInitialEvent) onClearInitialEvent();
+      setTimeout(() => {
+        selectedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
     }
   }, [initialEventId, onClearInitialEvent]);
 
@@ -163,6 +176,28 @@ export function RegistrationCenterView({
     return Array.from(map.values());
   }, [configuredEvents, scopedRegistrations]);
 
+  const selectedEventObj = useMemo(() => {
+    if (!eventFilter || eventFilter === 'Todos') return null;
+    return (
+      configuredEvents.find((e) => e.id === eventFilter) ||
+      distinctEvents.find((e) => e.id === eventFilter) ||
+      null
+    );
+  }, [eventFilter, configuredEvents, distinctEvents]);
+
+  const handleSelectEvent = (evId) => {
+    setEventFilter(evId);
+    setSearchQuery('');
+    if (!restrictedPlantel) setPlantelFilter('Todos');
+    setLevelFilter('Todos');
+    setMjsFilter('Todos');
+    if (evId) {
+      setTimeout(() => {
+        selectedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
+
   const filteredRegistrations = useMemo(() => {
     if (!eventFilter) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -200,14 +235,20 @@ export function RegistrationCenterView({
       }
       return true;
     });
-  }, [scopedRegistrations, eventFilter, plantelFilter, levelFilter, mjsFilter, searchQuery]);
+  }, [scopedRegistrations, configuredEvents, eventFilter, plantelFilter, levelFilter, mjsFilter, searchQuery]);
 
   const attendedCount = useMemo(
     () => filteredRegistrations.filter((r) => r.attended).length,
     [filteredRegistrations]
   );
 
-  const activeConfig = eventFilter !== 'Todos' ? eventRegistrationConfigs[eventFilter] : null;
+  const activeConfig =
+    eventFilter && eventFilter !== 'Todos'
+      ? eventRegistrationConfigs[eventFilter] ||
+        (selectedEventObj?.linkedQuickEventId
+          ? eventRegistrationConfigs[selectedEventObj.linkedQuickEventId]
+          : null)
+      : null;
   const showPermissionCol =
     Boolean(activeConfig?.fields?.trackPermission) ||
     filteredRegistrations.some((r) => r.permissionSigned);
@@ -425,12 +466,28 @@ export function RegistrationCenterView({
         if (reg.email && automationService.isConfigured(portalSettings)) {
           try {
             await automationService.sendRegistrationConfirmation(portalSettings, {
-              eventTitle: `${reg.eventTitle || 'Evento ESFER'} · ¡Pase Aprobado! (${reg.passCode || ''})`,
-              eventDate: reg.eventDate || '',
-              eventLocation: `Descarga tu Pase Digital con QR aquí: ${passUrl}`,
-              fullName: reg.fullName || '',
-              email: reg.email,
-              plantel: reg.plantel || '',
+              event: {
+                id: reg.eventId || '',
+                title: `${reg.eventTitle || 'Evento ESFER'} · ¡Pase Aprobado! (${reg.passCode || ''})`,
+                date: reg.eventDate || '',
+                startTime: '',
+                endTime: '',
+                location: `Descarga tu Pase Digital con QR aquí: ${passUrl}`,
+                plantel: reg.plantel || 'General',
+              },
+              registration: {
+                ...reg,
+                fullName: reg.fullName || '',
+                email: reg.email,
+                customAnswers: [
+                  { id: 'folio', label: 'Folio del Pase', value: reg.passCode || '' },
+                  { id: 'enlace', label: 'Enlace para descargar tu Pase Digital', value: passUrl },
+                  { id: 'wallet', label: 'Todos tus pases vigentes (Mis Pases)', value: `${window.location.origin}/#mis-pases` },
+                ],
+              },
+              config: {
+                instructions: `¡Tu pase de acceso ha sido aprobado! Abre el siguiente enlace para ver y guardar tu Pase Digital con QR: ${passUrl} — También puedes consultar todos tus pases en cualquier momento en ${window.location.origin}/#mis-pases`,
+              },
             });
             emailSent = true;
           } catch (mailErr) {
@@ -489,7 +546,7 @@ export function RegistrationCenterView({
           </p>
         </div>
 
-        {onCreateCustomRegistration && (
+        {centerTab === 'inscripciones' && onCreateCustomRegistration && (
           <button
             type="button"
             onClick={() => setNewOpen(true)}
@@ -501,7 +558,138 @@ export function RegistrationCenterView({
         )}
       </div>
 
-      {/* Bandeja de Pases Pendientes de Aprobación (exalumnos o excepciones manuales) */}
+      {/* Selector de sección principal + Acceso Universal NFC (#puerta) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-2xl bg-white border border-slate-200/90 p-1.5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => setCenterTab('inscripciones')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition ${
+              centerTab === 'inscripciones'
+                ? 'bg-pastoral text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <ClipboardList className="h-4 w-4" />
+            <span>Inscripciones y Pases</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCenterTab('traslados')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition ${
+              centerTab === 'traslados'
+                ? 'bg-indigo-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileCheck2 className="h-4 w-4" />
+            <span>Permisos</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const url = `${window.location.origin}/#puerta`;
+              navigator.clipboard?.writeText(url);
+              onToast?.('Enlace fijo de Escáner Universal (#puerta) copiado para tus tarjetas NFC');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 text-xs font-extrabold shadow-sm"
+            title="Copia la URL fija para grabar en tus tarjetas NFC"
+          >
+            <ScanLine className="h-3.5 w-3.5 text-pastoral-gold" />
+            <span>Copiar enlace NFC (#puerta)</span>
+          </button>
+          <a
+            href={`${window.location.origin}/#puerta`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 px-3 py-2 text-xs font-bold"
+          >
+            <span>Abrir #puerta</span>
+          </a>
+          {onSavePortalSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                setMasterPinDraft(portalSettings?.masterGatePin || '');
+                setMasterPinOpen((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+                portalSettings?.masterGatePin
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+              title="Configura un PIN Maestro para desbloquear cualquier evento desde #puerta"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>
+                {portalSettings?.masterGatePin
+                  ? `PIN Puerta: ${portalSettings.masterGatePin}`
+                  : 'Configurar PIN Puerta'}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {masterPinOpen && onSavePortalSettings && (
+        <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-black text-indigo-950">
+              PIN Maestro del Escáner Universal (#puerta)
+            </div>
+            <p className="text-[11px] text-indigo-900/80">
+              Con este PIN podrás abrir el escáner de cualquier evento activo desde tus tarjetas NFC
+              en <span className="font-mono font-bold">{window.location.origin}/#puerta</span>.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={masterPinDraft}
+              onChange={(e) => setMasterPinDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+              placeholder="Ej. 2027"
+              className="w-28 rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-mono font-black text-center"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                onSavePortalSettings({
+                  ...(portalSettings || {}),
+                  masterGatePin: masterPinDraft.trim(),
+                });
+                setMasterPinOpen(false);
+                onToast?.(
+                  masterPinDraft.trim()
+                    ? `PIN Maestro de Puerta guardado (${masterPinDraft.trim()})`
+                    : 'PIN Maestro de Puerta eliminado'
+                );
+              }}
+              className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3.5 py-2 text-xs font-extrabold"
+            >
+              Guardar PIN
+            </button>
+          </div>
+        </div>
+      )}
+
+      {centerTab === 'traslados' ? (
+        <TransportPermitsPanel
+          portalSettings={portalSettings}
+          onSavePortalSettings={onSavePortalSettings}
+          initialCampaignId={targetPermitCampaignId}
+          registrations={scopedRegistrations}
+          eventRegistrationConfigs={eventRegistrationConfigs}
+          configuredEvents={configuredEvents}
+          onToast={onToast}
+        />
+      ) : (
+        <>
+          {/* Bandeja de Pases Pendientes de Aprobación (exalumnos o excepciones manuales) */}
       {pendingApprovalPasses.length > 0 && (
         <section className="rounded-3xl bg-amber-50/80 border-2 border-amber-300 p-4 sm:p-5 shadow-card space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -612,39 +800,44 @@ export function RegistrationCenterView({
               return (
                 <div
                   key={ev.id}
-                  className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                  onClick={() => handleSelectEvent(ev.id)}
+                  className={`cursor-pointer rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
                     isSelected
-                      ? 'bg-pastoral/5 border-pastoral shadow-sm'
-                      : 'bg-slate-50 border-slate-200 hover:border-pastoral/40'
+                      ? 'bg-pastoral/10 border-pastoral ring-2 ring-pastoral/20 shadow-sm'
+                      : 'bg-slate-50 border-slate-200 hover:border-pastoral/50 hover:bg-white'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEventFilter(isSelected ? '' : ev.id);
-                      setSearchQuery('');
-                    }}
-                    className="text-left min-w-0"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="text-left min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                          }`}
+                        >
+                          {ev.plantel || 'General'}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            cfg?.enabled
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {cfg?.enabled ? 'Abierta' : 'Cerrada'}
+                        </span>
+                        <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 text-[10px] font-extrabold">
+                          {cap > 0 ? `${count} / ${cap}` : `${count} inscritos`}
+                        </span>
+                      </div>
                       <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                          PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          isSelected
+                            ? 'bg-pastoral text-white'
+                            : 'bg-white border border-slate-200 text-slate-500'
                         }`}
                       >
-                        {ev.plantel || 'General'}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          cfg?.enabled
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-200 text-slate-600'
-                        }`}
-                      >
-                        {cfg?.enabled ? 'Abierta' : 'Cerrada'}
-                      </span>
-                      <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 text-[10px] font-extrabold">
-                        {cap > 0 ? `${count} / ${cap}` : `${count} inscritos`}
+                        {isSelected ? '✓ Seleccionada' : 'Ver lista →'}
                       </span>
                     </div>
                     <div className="text-sm font-extrabold text-slate-900 truncate mt-1.5">
@@ -655,9 +848,12 @@ export function RegistrationCenterView({
                         {ev.date}
                       </div>
                     )}
-                  </button>
+                  </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70">
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div className="flex flex-wrap items-center gap-1.5">
                       {onOpenRegistration && (
                         <button
@@ -670,14 +866,26 @@ export function RegistrationCenterView({
                         </button>
                       )}
                       {cfg?.accessPass?.enabled && (
-                        <button
-                          type="button"
-                          onClick={() => setScannerTarget({ event: ev, config: cfg })}
-                          className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs"
-                        >
-                          <ScanLine className="h-3.5 w-3.5" />
-                          <span>Escáner Puerta</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setScannerTarget({ event: ev, config: cfg })}
+                            className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs"
+                          >
+                            <ScanLine className="h-3.5 w-3.5" />
+                            <span>Escáner Puerta</span>
+                          </button>
+                          <a
+                            href={`${window.location.origin}/#guia-familias`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 px-2.5 py-1.5 text-[11px] font-extrabold"
+                            title="Abrir Guía para Familias / Guardar PDF"
+                          >
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            <span>Guía Familias</span>
+                          </a>
+                        </>
                       )}
                     </div>
                     {canManageAll && (
@@ -701,6 +909,67 @@ export function RegistrationCenterView({
             })}
           </div>
         </section>
+      )}
+
+      {/* Encabezado de Actividad Seleccionada */}
+      <div ref={selectedSectionRef} className="scroll-mt-4" />
+      {eventFilter && (
+        <div className="rounded-3xl bg-gradient-to-r from-[#1A235A] to-[#2B3890] text-white p-4 sm:p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-pastoral-gold">
+              Actividad Seleccionada
+            </div>
+            <h2 className="text-lg sm:text-xl font-black truncate">
+              {eventFilter === 'Todos'
+                ? 'Todas las actividades (Vista Consolidada)'
+                : selectedEventObj?.title || eventFilter}
+            </h2>
+            <div className="text-xs text-indigo-100 mt-0.5">
+              {eventFilter === 'Todos'
+                ? `${filteredRegistrations.length} registro(s) en total`
+                : [
+                    selectedEventObj?.plantel || 'General',
+                    selectedEventObj?.date || '',
+                    `${filteredRegistrations.length} inscrito(s)`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeConfig?.linkedPermitCampaignId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetPermitCampaignId(activeConfig.linkedPermitCampaignId);
+                  setCenterTab('traslados');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral-gold hover:bg-amber-400 text-pastoral-deep px-3 py-2 text-xs font-black shadow-sm"
+              >
+                <FileCheck2 className="h-3.5 w-3.5" />
+                <span>Ver permisos →</span>
+              </button>
+            )}
+            {selectedEventObj && onOpenRegistration && (
+              <button
+                type="button"
+                onClick={() => onOpenRegistration(selectedEventObj)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-2 text-xs font-extrabold"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>Configurar / QR</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleSelectEvent('')}
+              className="inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white px-3 py-2 text-xs font-bold"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Cambiar actividad</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Resumen de Pases por Alumno */}
@@ -865,7 +1134,7 @@ export function RegistrationCenterView({
         <div className="flex flex-wrap gap-2">
           <select
             value={eventFilter}
-            onChange={(e) => setEventFilter(e.target.value)}
+            onChange={(e) => handleSelectEvent(e.target.value)}
             className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 max-w-xs"
           >
             <option value="">Selecciona un evento...</option>
@@ -935,11 +1204,15 @@ export function RegistrationCenterView({
       ) : filteredRegistrations.length === 0 ? (
         <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center space-y-2">
           <ClipboardList className="h-10 w-10 text-slate-300 mx-auto" />
-          <h3 className="font-extrabold text-slate-800">Sin inscripciones registradas aún</h3>
+          <h3 className="font-extrabold text-slate-800">
+            {selectedEventObj
+              ? `Sin inscripciones registradas aún en «${selectedEventObj.title}»`
+              : 'Sin inscripciones registradas con los filtros actuales'}
+          </h3>
           <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-            Abre cualquier evento en <strong>Calendarios</strong> o <strong>Carta Descriptiva</strong>{' '}
-            y pulsa <strong>Inscripción</strong> para activar el formulario, generar su QR y recibir
-            registros aquí en tiempo real.
+            {selectedEventObj
+              ? 'Comparte el enlace o QR desde «Configurar / QR» para empezar a recibir registros aquí en tiempo real.'
+              : 'Abre cualquier evento en Calendarios o Carta Descriptiva y pulsa Inscripción para activar el formulario, generar su QR y recibir registros aquí en tiempo real.'}
           </p>
         </div>
       ) : (
@@ -979,6 +1252,25 @@ export function RegistrationCenterView({
                       MJS: {reg.mjsGroup}
                     </span>
                   )}
+                  {(() => {
+                    const linkedCid =
+                      eventRegistrationConfigs[reg.eventId]?.linkedPermitCampaignId ||
+                      activeConfig?.linkedPermitCampaignId ||
+                      '';
+                    if (!linkedCid) return null;
+                    if (reg.permissionSigned || reg.permitCode) {
+                      return (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-800 px-2 py-0.5 text-[10px] font-black">
+                          ✓ Permiso firmado{reg.permitCode ? ` · ${reg.permitCode}` : ''}
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 text-[10px] font-black">
+                        ⏳ Falta firma de permiso
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -1062,6 +1354,50 @@ export function RegistrationCenterView({
                   <span>{reg.attended ? 'Asistió' : 'Marcar asistencia'}</span>
                 </button>
 
+                {(() => {
+                  const linkedCid =
+                    eventRegistrationConfigs[reg.eventId]?.linkedPermitCampaignId ||
+                    activeConfig?.linkedPermitCampaignId ||
+                    '';
+                  if (!linkedCid || reg.permissionSigned || reg.permitCode) return null;
+                  const ageNum = Number(reg.age || 0);
+                  const audLow = String(reg.audience || '').toLowerCase();
+                  const isAdult =
+                    ageNum > 0
+                      ? ageNum >= 18
+                      : audLow.includes('docente') ||
+                        audLow.includes('padre') ||
+                        audLow.includes('madre');
+                  const link = buildTransportPermitLink(linkedCid, {
+                    reg: reg.id,
+                    n: reg.fullName || '',
+                    a: reg.age || '',
+                    p: reg.plantel || '',
+                    g: reg.gradeGroup || '',
+                    t: isAdult ? 'adult' : 'minor',
+                    alg: reg.medicalNotes || '',
+                    ec: reg.emergencyContact || '',
+                    ep: reg.emergencyPhone || '',
+                  });
+                  const waText = `Hola, te compartimos el enlace prellenado para firmar el permiso de *${reg.fullName}* para *${reg.eventTitle || selectedEventObj?.title || 'la actividad'}*:\n\n${link}`;
+                  const digits = String(reg.emergencyPhone || reg.phone || '').replace(/\D/g, '');
+                  const waHref =
+                    digits.length === 10
+                      ? `https://wa.me/52${digits}?text=${encodeURIComponent(waText)}`
+                      : `https://wa.me/?text=${encodeURIComponent(waText)}`;
+                  return (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white px-2.5 py-2 text-xs font-extrabold transition-colors"
+                      title="Enviar enlace prellenado del permiso por WhatsApp"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Enviar permiso</span>
+                    </a>
+                  );
+                })()}
                 {showPermissionCol && (
                   <button
                     type="button"
@@ -1282,6 +1618,8 @@ export function RegistrationCenterView({
         }}
         onToast={onToast}
       />
+        </>
+      )}
     </div>
   );
 }

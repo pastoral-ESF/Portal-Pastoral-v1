@@ -14,6 +14,12 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import {
+  sanitizeNameInput,
+  validateFullName,
+  sanitizePhoneInput,
+  validateMexicanPhone,
+} from '../../utils/formValidation';
 import { LogoImage } from '../common/LogoImage';
 import { AccessPassCard } from '../common/AccessPassCard';
 import { compressMemberPhoto } from '../../services/mjsDirectoryService';
@@ -141,9 +147,17 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
       setError('Selecciona al menos un evento autorizado al que asistirás.');
       return;
     }
-    if (!fullName.trim()) {
-      setError('Escribe tu nombre completo.');
+    const visitorNameErr = validateFullName(fullName, 'tu nombre completo');
+    if (visitorNameErr) {
+      setError(visitorNameErr);
       return;
+    }
+    if (phone.trim()) {
+      const phoneErr = validateMexicanPhone(phone, 'tu teléfono o WhatsApp');
+      if (phoneErr) {
+        setError(phoneErr);
+        return;
+      }
     }
     if (!email.trim() || !email.includes('@')) {
       setError('Por favor escribe un correo electrónico válido.');
@@ -160,8 +174,9 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
         setError('Selecciona tu parentesco con el alumno.');
         return;
       }
-      if (!studentName.trim()) {
-        setError('Escribe el nombre completo del alumno de ESFER Salesianos.');
+      const stNameErr = validateFullName(studentName, 'el nombre completo del alumno de ESFER Salesianos');
+      if (stNameErr) {
+        setError(stNameErr);
         return;
       }
       if (!plantel) {
@@ -431,10 +446,21 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
     <div className="min-h-screen bg-slate-50 pb-12">
       <header className="bg-gradient-to-br from-[#141D4F] via-[#2B3890] to-[#3B4EC0] text-white px-4 pt-6 pb-10">
         <div className="max-w-2xl mx-auto space-y-3">
-          <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-4 py-1.5 shadow-sm">
-            <LogoImage type="esfer" className="h-6 w-auto" />
-            <span className="h-4 w-px bg-slate-200" />
-            <LogoImage type="pastoral" className="h-6 w-auto" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-4 py-1.5 shadow-sm">
+              <LogoImage type="esfer" className="h-6 w-auto" />
+              <span className="h-4 w-px bg-slate-200" />
+              <LogoImage type="pastoral" className="h-6 w-auto" />
+            </div>
+            <a
+              href={`${window.location.origin}/#guia-familias`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1.5 text-[11px] font-extrabold text-white transition"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-pastoral-gold" />
+              <span>¿Cómo funciona? Ver guía</span>
+            </a>
           </div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-pastoral-gold">
             <Sparkles className="h-3.5 w-3.5" />
@@ -634,7 +660,7 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
                 type="text"
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => setFullName(sanitizeNameInput(e.target.value))}
                 placeholder="Nombre y apellidos"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-pastoral"
               />
@@ -668,7 +694,7 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
                     type="text"
                     required
                     value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
+                    onChange={(e) => setStudentName(sanitizeNameInput(e.target.value))}
                     placeholder="Ej. Mateo Hernández"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm text-slate-800"
                   />
@@ -761,13 +787,16 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="space-y-1">
                 <label className="block text-xs font-extrabold text-slate-700 uppercase">
-                  Teléfono / WhatsApp <span className="text-slate-400 font-normal normal-case">(opcional)</span>
+                  Teléfono / WhatsApp (10 dígitos){' '}
+                  <span className="text-slate-400 font-normal normal-case">(opcional)</span>
                 </label>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="Ej. 614 123 4567"
+                  onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                  placeholder="Ej. 6141234567"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2.5 text-sm text-slate-800"
                 />
               </div>

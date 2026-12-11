@@ -21,11 +21,7 @@ export function SacramentsView({ sacraments = [] }) {
     <div className="space-y-6">
       {/* Encabezado */}
       <div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-pastoral-gold/20 text-amber-900 px-3 py-1 text-xs font-extrabold">
-          <BookOpen className="h-3.5 w-3.5" />
-          Guía Pastoral · Estilo Wiki
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+        <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
           Sacramentos y Avisos Catequéticos
         </h1>
         <p className="text-sm text-slate-600 mt-1">

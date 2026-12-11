@@ -21,7 +21,8 @@ service cloud.firestore {
     match /registrations/{regId} {
       allow create, read: if true;
       allow update: if request.auth != null
-        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'checkIns', 'updatedAt']);
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'checkIns', 'updatedAt'])
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['permissionSigned', 'linkedPermitId', 'linkedPermitCode', 'updatedAt']);
       allow delete: if request.auth != null;
     }
 
@@ -35,6 +36,12 @@ service cloud.firestore {
     match /mjsDirectory/{memberId} {
       allow create: if true;
       allow read, update, delete: if request.auth != null;
+    }
+
+    // Índice privado de Inscripción Rápida MJS por doble llave (Nombre + últimos 4 dígitos; nunca listable públicamente)
+    match /mjsDirectoryLookup/{lookupKey} {
+      allow get, create: if true;
+      allow list, update, delete: if request.auth != null;
     }
 
     // Estudio sobre el MJS (envío público anónimo sin sesión; lectura/borrado por equipo autenticado)
@@ -60,10 +67,33 @@ service cloud.firestore {
       allow list, create, update, delete: if request.auth != null;
     }
 
+    // Permisos de Traslado (Auto propio, Auto de compañero, Transporte escolar) y bitácora de entradas/salidas
+    match /transportPermits/{permitId} {
+      allow create, read: if true;
+      allow update: if request.auth != null
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['movements', 'lastMovement', 'updatedAt']);
+      allow delete: if request.auth != null;
+    }
+
     // Bitácora de Cambios (solo lectura y creación por equipo autenticado; inmutable, nadie puede editar ni borrar)
     match /activityLogs/{logId} {
       allow read, create: if request.auth != null;
       allow update, delete: if false;
+    }
+
+    // Configuración de Puntualidad y Asistencia / Nómina (plantilla de personal y correos fijos; solo equipo autenticado)
+    match /payrollConfig/{docId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Reportes quincenales de Puntualidad y Asistencia / Nómina y seguimiento de intervenciones (solo equipo autenticado)
+    match /payrollReports/{reportId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Registros de Sacramentos (gestión interna privada; solo equipo autenticado)
+    match /sacramentRecords/{recordId} {
+      allow read, write: if request.auth != null;
     }
   }
 }

@@ -9,7 +9,9 @@ import {
   Plus,
   Trash2,
   Phone,
+  Sparkles,
 } from 'lucide-react';
+import { DEFAULT_SACRAMENTS_CONTENT } from '../../data/staticContent';
 
 const SUBTABS = [
   { id: 'mjs', label: 'Grupos MJS & WhatsApp', icon: Users },
@@ -377,14 +379,33 @@ export function PortalContentEditorView({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => onSaveSacraments(sacramentsDraft)}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 shadow-sm"
-            >
-              <Save className="h-4 w-4" />
-              <span>Guardar Cambios en Sacramentos</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {DEFAULT_SACRAMENTS_CONTENT[activeSac.id] && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tpl = DEFAULT_SACRAMENTS_CONTENT[activeSac.id];
+                    updateActiveSac((s) => ({
+                      ...s,
+                      requirements: [...tpl.requirements],
+                      faqs: tpl.faqs.map((f) => ({ ...f })),
+                    }));
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-extrabold text-xs px-4 py-2.5"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Cargar requisitos y preguntas base</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onSaveSacraments(sacramentsDraft)}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 shadow-sm"
+              >
+                <Save className="h-4 w-4" />
+                <span>Guardar Cambios en Sacramentos</span>
+              </button>
+            </div>
           </div>
 
           {/* Datos generales del sacramento */}

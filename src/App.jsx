@@ -27,6 +27,11 @@ import { PublicMjsDirectoryFormView } from './components/public/PublicMjsDirecto
 import { PublicMjsStudyView } from './components/public/PublicMjsStudyView';
 import { PublicGateScannerView } from './components/public/PublicGateScannerView';
 import { PublicPassViewerView } from './components/public/PublicPassViewerView';
+import { PublicTransportPermitView } from './components/public/PublicTransportPermitView';
+import { PublicTransportGateView } from './components/public/PublicTransportGateView';
+import { PublicFamilyGuideView } from './components/public/PublicFamilyGuideView';
+import { PublicMyPassesView } from './components/public/PublicMyPassesView';
+import { PublicUniversalGateView } from './components/public/PublicUniversalGateView';
 
 // Vistas Backstage
 import { BackstageGate } from './components/backstage/BackstageGate';
@@ -36,6 +41,8 @@ import { CartaPlannerView } from './components/backstage/CartaPlannerView';
 import { PepsalView } from './components/backstage/PepsalView';
 import { MarcoFormativoView } from './components/backstage/MarcoFormativoView';
 import { MjsManagementView } from './components/backstage/MjsManagementView';
+import { PayrollAttendanceView } from './components/backstage/PayrollAttendanceView';
+import { SacramentsAdminView } from './components/backstage/SacramentsAdminView';
 import { PrintableCarta } from './components/backstage/PrintableCarta';
 import { PrintablePlantaFisica } from './components/backstage/PrintablePlantaFisica';
 import { PrintableEvaluationReport } from './components/backstage/PrintableEvaluationReport';
@@ -128,6 +135,60 @@ function parsePassHash() {
   return { regId };
 }
 
+function parseTransportPermitHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  const low = rawHash.toLowerCase();
+  if (!low.startsWith('#permiso-traslado')) return null;
+  const params = new URLSearchParams(rawHash.slice(1));
+  const campaignId = (params.get('permiso-traslado') || '').trim() || 'semana-cultural';
+  const prefill = {
+    reg: (params.get('reg') || '').trim(),
+    n: (params.get('n') || '').trim(),
+    a: (params.get('a') || '').trim(),
+    p: (params.get('p') || '').trim(),
+    g: (params.get('g') || '').trim(),
+    t: (params.get('t') || '').trim(),
+    prof: (params.get('prof') || '').trim(),
+    alg: (params.get('alg') || '').trim(),
+    ec: (params.get('ec') || '').trim(),
+    ep: (params.get('ep') || '').trim(),
+  };
+  return { campaignId, prefill };
+}
+
+function parseTransportGateHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  const low = rawHash.toLowerCase();
+  if (!low.startsWith('#puerta-traslado')) return null;
+  const eqIdx = rawHash.indexOf('=');
+  const campaignId = eqIdx >= 0 ? decodeURIComponent(rawHash.slice(eqIdx + 1).trim()) : 'semana-cultural';
+  return { campaignId: campaignId || 'semana-cultural' };
+}
+
+function parseFamilyGuideHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  const low = rawHash.toLowerCase();
+  if (!low.startsWith('#guia-familias')) return null;
+  const eqIdx = rawHash.indexOf('=');
+  const campaignId = eqIdx >= 0 ? decodeURIComponent(rawHash.slice(eqIdx + 1).trim()) : 'semana-cultural';
+  return { campaignId: campaignId || 'semana-cultural' };
+}
+
+function parseMyPassesHash() {
+  if (typeof window === 'undefined') return false;
+  const rawHash = (window.location.hash || '').trim().toLowerCase();
+  return rawHash.startsWith('#mis-pases');
+}
+
+function parseUniversalGateHash() {
+  if (typeof window === 'undefined') return false;
+  const rawHash = (window.location.hash || '').trim().toLowerCase();
+  return rawHash === '#puerta' || rawHash === '#escaner';
+}
+
 export default function App() {
   const [db, setDb] = useState(() => storageService.getAllData());
   const [remoteLoaded, setRemoteLoaded] = useState(false);
@@ -136,6 +197,9 @@ export default function App() {
   const [studyRoute, setStudyRoute] = useState(() => parseStudyHash());
   const [gateRoute, setGateRoute] = useState(() => parseGateHash());
   const [passRoute, setPassRoute] = useState(() => parsePassHash());
+  const [transportPermitRoute, setTransportPermitRoute] = useState(() => parseTransportPermitHash());
+  const [transportGateRoute, setTransportGateRoute] = useState(() => parseTransportGateHash());
+  const [familyGuideRoute, setFamilyGuideRoute] = useState(() => parseFamilyGuideHash());
   const [mode, setMode] = useState(() => {
     if (parseEvaluationHash()) return 'evaluate';
     if (parseRegistrationHash()) return 'register';
@@ -144,6 +208,11 @@ export default function App() {
     if (parseMjsStudyHash()) return 'mjs-study';
     if (parseGateHash()) return 'gate-scanner';
     if (parsePassHash()) return 'view-pass';
+    if (parseTransportPermitHash()) return 'transport-permit';
+    if (parseTransportGateHash()) return 'transport-gate';
+    if (parseFamilyGuideHash()) return 'family-guide';
+    if (parseMyPassesHash()) return 'my-passes';
+    if (parseUniversalGateHash()) return 'universal-gate';
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       const params = new URLSearchParams(window.location.search);
@@ -209,11 +278,17 @@ export default function App() {
       const parsedStudy = parseStudyHash();
       const parsedGate = parseGateHash();
       const parsedPass = parsePassHash();
+      const parsedTransportPermit = parseTransportPermitHash();
+      const parsedTransportGate = parseTransportGateHash();
+      const parsedFamilyGuide = parseFamilyGuideHash();
       setEvalRoute(parsedEval);
       setRegRoute(parsedReg);
       setStudyRoute(parsedStudy);
       setGateRoute(parsedGate);
       setPassRoute(parsedPass);
+      setTransportPermitRoute(parsedTransportPermit);
+      setTransportGateRoute(parsedTransportGate);
+      setFamilyGuideRoute(parsedFamilyGuide);
       if (parsedEval) {
         setMode('evaluate');
       } else if (parsedReg) {
@@ -228,6 +303,16 @@ export default function App() {
         setMode('gate-scanner');
       } else if (parsedPass) {
         setMode('view-pass');
+      } else if (parsedTransportPermit) {
+        setMode('transport-permit');
+      } else if (parsedTransportGate) {
+        setMode('transport-gate');
+      } else if (parsedFamilyGuide) {
+        setMode('family-guide');
+      } else if (parseMyPassesHash()) {
+        setMode('my-passes');
+      } else if (parseUniversalGateHash()) {
+        setMode('universal-gate');
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -267,15 +352,53 @@ export default function App() {
     [db.cartasDescriptivas, db.quickEvents]
   );
 
-  // Colecciones filtradas por ciclo escolar y por plantel cuando el usuario es Auxiliar / Agente de Pastoral
+  // Helper para saber si una Carta Descriptiva está asignada al usuario actual (por responsable o diseñador)
+  const isCartaAssignedToCurrentUser = useCallback(
+    (carta) => {
+      if (!carta || !currentUser) return false;
+      const norm = (s = '') =>
+        String(s || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      const myName = norm(currentUser.name);
+      if (!myName) return false;
+      const myFirstTwo = myName.split(' ').slice(0, 2).join(' ');
+      const matchesName = (candidate = '') => {
+        const cn = norm(candidate);
+        if (!cn) return false;
+        return cn === myName || cn.includes(myName) || myName.includes(cn) || (myFirstTwo.length >= 5 && cn.includes(myFirstTwo));
+      };
+      if (Array.isArray(carta.responsibleNames) && carta.responsibleNames.some(matchesName)) {
+        return true;
+      }
+      if (
+        carta.responsibleName &&
+        String(carta.responsibleName)
+          .split(',')
+          .some((part) => matchesName(part))
+      ) {
+        return true;
+      }
+      if (carta.designer && matchesName(carta.designer)) {
+        return true;
+      }
+      return false;
+    },
+    [currentUser]
+  );
+
+  // Colecciones filtradas por ciclo escolar y por perfil/plantel cuando el usuario es Auxiliar / Agente de Pastoral
   const scopedCartas = useMemo(() => {
     const byCycle =
       activeCycle === 'Todos'
         ? db.cartasDescriptivas || []
         : (db.cartasDescriptivas || []).filter((c) => getItemCycle(c) === activeCycle);
     if (!auxPlantel) return byCycle;
-    return byCycle.filter((c) => c.plantel === auxPlantel);
-  }, [db.cartasDescriptivas, auxPlantel, activeCycle]);
+    return byCycle.filter((c) => c.plantel === auxPlantel || isCartaAssignedToCurrentUser(c));
+  }, [db.cartasDescriptivas, auxPlantel, activeCycle, isCartaAssignedToCurrentUser]);
 
   const scopedUnifiedEvents = useMemo(() => {
     const byCycle =
@@ -283,8 +406,19 @@ export default function App() {
         ? allUnifiedEvents
         : allUnifiedEvents.filter((e) => getItemCycle(e) === activeCycle);
     if (!auxPlantel) return byCycle;
-    return byCycle.filter((e) => e.plantel === auxPlantel || e.plantel === 'General');
-  }, [allUnifiedEvents, auxPlantel, activeCycle]);
+    const assignedCartaIds = new Set(
+      (db.cartasDescriptivas || [])
+        .filter((c) => isCartaAssignedToCurrentUser(c))
+        .flatMap((c) => [c.id, c.linkedQuickEventId].filter(Boolean))
+    );
+    return byCycle.filter(
+      (e) =>
+        e.plantel === auxPlantel ||
+        e.plantel === 'General' ||
+        assignedCartaIds.has(e.id) ||
+        (e.linkedQuickEventId && assignedCartaIds.has(e.linkedQuickEventId))
+    );
+  }, [allUnifiedEvents, db.cartasDescriptivas, auxPlantel, activeCycle, isCartaAssignedToCurrentUser]);
 
   const scopedQuickEvents = useMemo(() => {
     const byCycle =
@@ -851,6 +985,43 @@ export default function App() {
     return newItem;
   };
 
+  const handleUpdateCustomRegistration = (item) => {
+    if (!item?.id) return;
+    let updated = null;
+    if (item.source === 'custom-reg') {
+      updated = storageService.saveCustomRegistration(item);
+    } else if (item.source === 'quick') {
+      const existingQuick = (db.quickEvents || []).find((e) => e.id === item.id);
+      if (existingQuick) {
+        updated = storageService.saveQuickEvent({
+          ...existingQuick,
+          title: item.title,
+          plantel: item.plantel,
+          date: item.date,
+          location: item.location,
+        });
+      }
+    } else if (item.source === 'carta') {
+      const existingCarta = (db.cartasDescriptivas || []).find((c) => c.id === item.id);
+      if (existingCarta) {
+        updated = storageService.saveCarta({
+          ...existingCarta,
+          name: item.title,
+          plantel: item.plantel,
+          date: item.date,
+          location: item.location,
+        });
+      }
+    } else {
+      updated = storageService.saveCustomRegistration(item);
+    }
+    if (updated) {
+      setDb(updated);
+      setRegisteringEvent((prev) => (prev && prev.id === item.id ? { ...prev, ...item } : prev));
+      recordAudit('Inscripciones', 'Editó', item.title || item.id, 'Datos básicos del evento', item.plantel || '');
+    }
+  };
+
   const handleDeleteCustomRegistration = (regEventId) => {
     const target = (db.customRegistrations || []).find((e) => e.id === regEventId);
     const updated = storageService.deleteCustomRegistration(regEventId);
@@ -1125,6 +1296,60 @@ export default function App() {
           <PublicPassViewerView regId={passRoute.regId} />
         )}
 
+        {mode === 'transport-permit' && (
+          <PublicTransportPermitView
+            portalSettings={db.portalSettings}
+            campaignId={transportPermitRoute?.campaignId || 'semana-cultural'}
+            prefill={transportPermitRoute?.prefill || null}
+            syncing={!remoteLoaded}
+          />
+        )}
+
+        {mode === 'transport-gate' && (
+          <PublicTransportGateView
+            portalSettings={db.portalSettings}
+            campaignId={transportGateRoute?.campaignId || 'semana-cultural'}
+            syncing={!remoteLoaded}
+          />
+        )}
+
+        {mode === 'family-guide' && (() => {
+          const allEvs = [...allUnifiedEvents, ...(db.customRegistrations || [])];
+          const regConfigs = db.eventRegistrationConfigs || {};
+          const activeAccessPassEv = allEvs.find((ev) => {
+            const cfg = regConfigs[ev.id] || (ev.linkedQuickEventId ? regConfigs[ev.linkedQuickEventId] : null);
+            return cfg?.enabled && cfg?.accessPass?.enabled;
+          });
+          return (
+            <PublicFamilyGuideView
+              portalSettings={db.portalSettings}
+              campaignId={familyGuideRoute?.campaignId || 'semana-cultural'}
+              accessPassEventId={activeAccessPassEv?.id || ''}
+              accessPassEventTitle={activeAccessPassEv?.title || ''}
+            />
+          );
+        })()}
+
+        {mode === 'my-passes' && (
+          <PublicMyPassesView
+            portalSettings={db.portalSettings}
+            onGoHome={() => {
+              window.location.hash = '';
+              setMode('public');
+            }}
+          />
+        )}
+
+        {mode === 'universal-gate' && (
+          <PublicUniversalGateView
+            portalSettings={db.portalSettings}
+            allEvents={[...allUnifiedEvents, ...(db.customRegistrations || [])]}
+            eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+            currentUser={currentUser}
+            syncing={!remoteLoaded}
+          />
+        )}
+
         {mode === 'gate' && (
           <BackstageGate
             onAuthenticated={handleAuthenticated}
@@ -1154,6 +1379,9 @@ export default function App() {
                 unifiedEvents={scopedUnifiedEvents}
                 tasks={db.tasks || []}
                 messages={scopedMessages}
+                eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
+                eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
+                portalSettings={db.portalSettings}
                 currentUser={currentUser}
                 onNewCarta={() => {
                   setEditingCartaIntent('NEW');
@@ -1168,6 +1396,7 @@ export default function App() {
                 onQuickEventClick={() => setBackstageTab('calendario')}
                 onGoToTasks={() => setBackstageTab('pendientes')}
                 onGoToCartas={() => setBackstageTab('planeador')}
+                onGoToRegistrations={() => setBackstageTab('inscripciones')}
                 onGoToEvaluation={() => setBackstageTab('evaluacion')}
                 onGoToInbox={() => setBackstageTab('admin')}
               />
@@ -1192,6 +1421,7 @@ export default function App() {
               <CartaPlannerView
                 cartas={scopedCartas}
                 pepsalDoc={db.pepsalDoc}
+                currentUser={currentUser}
                 restrictedPlantel={auxPlantel}
                 initialEditingCarta={editingCartaIntent}
                 onClearInitialEdit={() => setEditingCartaIntent(null)}
@@ -1288,6 +1518,7 @@ export default function App() {
                 customRegistrations={db.customRegistrations || []}
                 eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
                 portalSettings={db.portalSettings}
+                onSavePortalSettings={handleSavePortalSettings}
                 initialEventId={registrationCenterEventId}
                 onClearInitialEvent={() => setRegistrationCenterEventId('')}
                 canManageAll={isFullAdmin}
@@ -1339,6 +1570,23 @@ export default function App() {
                 privacyText={db.portalSettings?.mjsDirectoryPrivacyText || ''}
                 onSavePrivacyConfig={handleSaveMjsPrivacyConfig}
                 onPrintQrPoster={handlePrintQrPoster}
+                onToast={addToast}
+              />
+            )}
+
+            {backstageTab === 'nomina' && isCoordinatorOnly && (
+              <PayrollAttendanceView
+                portalSettings={db.portalSettings}
+                currentUser={currentUser}
+                onToast={addToast}
+              />
+            )}
+
+            {backstageTab === 'sacramentos-admin' && isPastoralTeam && (
+              <SacramentsAdminView
+                currentUser={currentUser}
+                restrictedPlantel={auxPlantel}
+                activeCycle={activeCycle}
                 onToast={addToast}
               />
             )}
@@ -1408,6 +1656,8 @@ export default function App() {
             <EventRegistrationModal
               open={Boolean(registeringEvent)}
               event={registeringEvent}
+              portalSettings={db.portalSettings}
+              onSavePortalSettings={handleSavePortalSettings}
               config={
                 registeringEvent
                   ? (db.eventRegistrationConfigs || {})[registeringEvent.id] ||
@@ -1418,6 +1668,7 @@ export default function App() {
               }
               onClose={() => setRegisteringEvent(null)}
               onSaveConfig={handleSaveEventRegistrationConfig}
+              onUpdateCustomEvent={handleUpdateCustomRegistration}
               onPrintQrPoster={handlePrintQrPoster}
               onPrintPermissionSlip={handlePrintPermissionSlip}
               onOpenCenter={(eventId) => {

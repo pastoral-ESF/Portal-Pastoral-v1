@@ -4,15 +4,22 @@ import { LogoImage } from '../common/LogoImage';
 import { AccessPassScannerModal } from '../backstage/AccessPassScannerModal';
 import { registrationService } from '../../services/registrationService';
 
-export function PublicGateScannerView({ event, config, syncing = false }) {
+export function PublicGateScannerView({
+  event,
+  config,
+  syncing = false,
+  initialUnlocked = false,
+  onChangeEvent = null,
+}) {
   const [pinInput, setPinInput] = useState('');
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState(Boolean(initialUnlocked));
   const [pinError, setPinError] = useState('');
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(false);
 
   const gateEnabled = Boolean(
-    event && config?.accessPass?.enabled && config?.accessPass?.gatePinEnabled && config?.accessPass?.gatePin
+    initialUnlocked ||
+      (event && config?.accessPass?.enabled && config?.accessPass?.gatePinEnabled && config?.accessPass?.gatePin)
   );
 
   const loadRegs = async () => {
@@ -163,6 +170,15 @@ export function PublicGateScannerView({ event, config, syncing = false }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onChangeEvent && (
+              <button
+                type="button"
+                onClick={onChangeEvent}
+                className="inline-flex items-center gap-1 rounded-xl bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-extrabold"
+              >
+                <span>← Cambiar evento</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={loadRegs}

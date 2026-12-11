@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   CalendarClock,
   FileText,
@@ -18,6 +18,10 @@ import {
   UserCheck,
   ArrowRight,
   AlertTriangle,
+  ClipboardList,
+  BarChart3,
+  Car,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   PLANTELES,
@@ -27,6 +31,12 @@ import {
   isFullAdminRole,
 } from '../../constants/config';
 import { Modal } from '../common/Modal';
+import { registrationService } from '../../services/registrationService';
+import { evaluationService } from '../../services/evaluationService';
+import {
+  transportPermitService,
+  getAllPermitCampaigns,
+} from '../../services/transportPermitService';
 
 function getLocalTodayIso() {
   const now = new Date();
@@ -62,6 +72,9 @@ export function DashboardView({
   unifiedEvents,
   tasks = [],
   messages,
+  eventRegistrationConfigs = {},
+  eventEvaluationConfigs = {},
+  portalSettings = null,
   currentUser = null,
   onNewCarta,
   onEditCarta,
@@ -70,6 +83,7 @@ export function DashboardView({
   onQuickEventClick,
   onGoToTasks,
   onGoToCartas,
+  onGoToRegistrations,
   onGoToEvaluation,
   onGoToInbox,
 }) {
@@ -78,6 +92,35 @@ export function DashboardView({
   const [showPastEvents, setShowPastEvents] = useState(false);
   const [showAllPlanningCartas, setShowAllPlanningCartas] = useState(false);
   const [aguinaldoOpen, setAguinaldoOpen] = useState(false);
+  const [liveStats, setLiveStats] = useState({
+    pendingPasses: 0,
+    totalRegistrations: 0,
+    pendingPermits: 0,
+    totalPermits: 0,
+    evaluatedEventIds: new Set(),
+  });
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      registrationService.listAllRegistrations().catch(() => []),
+      transportPermitService.listAllPermits().catch(() => []),
+      evaluationService.listAllResponses().catch(() => []),
+    ]).then(([regs, perms, evalResps]) => {
+      if (!active) return;
+      const evalSet = new Set((evalResps || []).map((r) => r.eventId).filter(Boolean));
+      setLiveStats({
+        totalRegistrations: (regs || []).length,
+        pendingPasses: (regs || []).filter((r) => r.approvalStatus === 'pending').length,
+        totalPermits: (perms || []).filter((p) => p.approvalStatus !== 'rejected').length,
+        pendingPermits: (perms || []).filter((p) => p.approvalStatus === 'pending').length,
+        evaluatedEventIds: evalSet,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isFullAdmin = isFullAdminRole(currentUser?.role);
   const myUid = currentUser?.uid || '';
@@ -99,6 +142,26 @@ export function DashboardView({
       (c) => c.status === 'Aprobado' || c.status === 'Realizado'
     ).length;
     const newMessagesCount = messages.filter((m) => m.status === 'Nuevo').length;
+    const openTasksCount = (tasks || []).filter((t) => !t.done).length;
+
+    const regEntries = Object.values(eventRegistrationConfigs || {});
+    const openRegsCount = regEntries.filter((c) => c?.enabled).length;
+
+    const evalEntries = Object.values(eventEvaluationConfigs || {});
+    const openEvalsCount = evalEntries.filter((c) => c?.enabled).length;
+    const cartasPendingEval = cartas.filter((c) => {
+      if (!(c.status === 'Aprobado' || c.status === 'Realizado')) return false;
+      if (!isPastEvent(c, todayIso)) return false;
+      if (c.evaluation?.evaluatedAt) return false;
+      if (liveStats.evaluatedEventIds.has(c.id)) return false;
+      if (c.linkedQuickEventId && liveStats.evaluatedEventIds.has(c.linkedQuickEventId)) return false;
+      return true;
+    }).length;
+
+    const permitCampaigns = getAllPermitCampaigns(portalSettings);
+    const openPermitsCount = permitCampaigns.filter((c) => c?.enabled).length;
+
+    const totalPendingApprovals = liveStats.pendingPasses + liveStats.pendingPermits;
 
     return [
       {
@@ -107,20 +170,23 @@ export function DashboardView({
         sub: `${unifiedEvents.length} en total`,
         icon: CalendarClock,
         color: 'bg-pastoral/10 text-pastoral',
+        onClick: onQuickEventClick,
       },
       {
         label: 'Cartas en Planeación',
         value: inPlanningCount,
-        sub: `${cartas.length} cartas registradas`,
+        sub: `${approvedCount} aprobadas o realizadas`,
         icon: FileText,
         color: 'bg-amber-100 text-amber-800',
+        onClick: onGoToCartas,
       },
       {
-        label: 'Cartas Aprobadas',
-        value: approvedCount,
-        sub: 'Listas o realizadas',
-        icon: ClipboardCheck,
-        color: 'bg-emerald-100 text-emerald-700',
+        label: 'Pendientes Activos',
+        value: openTasksCount,
+        sub: 'Tareas del equipo pastoral',
+        icon: CheckSquare,
+        color: 'bg-indigo-100 text-indigo-700',
+        onClick: onGoToTasks,
       },
       {
         label: 'Mensajes Nuevos (Buzón)',
@@ -130,8 +196,62 @@ export function DashboardView({
         color: 'bg-pastoral-cyan/15 text-sky-700',
         onClick: onGoToInbox,
       },
+      {
+        label: 'Inscripciones Abiertas',
+        value: openRegsCount,
+        sub: `${liveStats.totalRegistrations} registros totales`,
+        icon: ClipboardList,
+        color: 'bg-emerald-100 text-emerald-700',
+        onClick: onGoToRegistrations,
+      },
+      {
+        label: 'Pendientes de Evaluar',
+        value: cartasPendingEval,
+        sub: `${openEvalsCount} encuestas QR abiertas`,
+        icon: BarChart3,
+        color: cartasPendingEval > 0 ? 'bg-rose-100 text-rose-700' : 'bg-violet-100 text-violet-700',
+        onClick: onGoToEvaluation,
+      },
+      {
+        label: 'Permisos Activos',
+        value: openPermitsCount,
+        sub: `${liveStats.totalPermits} cartas firmadas`,
+        icon: Car,
+        color: 'bg-blue-100 text-blue-700',
+        onClick: onGoToRegistrations,
+      },
+      {
+        label: 'Por Aprobar (Pases / Permisos)',
+        value: totalPendingApprovals,
+        sub:
+          totalPendingApprovals > 0
+            ? `${liveStats.pendingPasses} pases · ${liveStats.pendingPermits} permisos`
+            : 'Sin solicitudes pendientes',
+        icon: ShieldAlert,
+        color:
+          totalPendingApprovals > 0
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-slate-100 text-slate-500',
+        onClick: onGoToRegistrations,
+      },
     ];
-  }, [cartas, unifiedEvents, messages, onGoToEvaluation, onGoToInbox]);
+  }, [
+    cartas,
+    unifiedEvents,
+    tasks,
+    messages,
+    eventRegistrationConfigs,
+    eventEvaluationConfigs,
+    portalSettings,
+    liveStats,
+    todayIso,
+    onQuickEventClick,
+    onGoToCartas,
+    onGoToTasks,
+    onGoToRegistrations,
+    onGoToEvaluation,
+    onGoToInbox,
+  ]);
 
   const scopedEvents = useMemo(() => {
     return unifiedEvents.filter((e) => {

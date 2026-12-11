@@ -19,6 +19,7 @@ import {
   History,
   Sparkles,
   Users,
+  Clock,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -66,6 +67,12 @@ export const BACKSTAGE_TABS = [
     roles: PASTORAL_TEAM,
   },
   {
+    id: 'sacramentos-admin',
+    label: 'Sacramentos',
+    icon: Sparkles,
+    roles: PASTORAL_TEAM,
+  },
+  {
     id: 'evaluacion',
     label: 'Evaluación',
     icon: BarChart3,
@@ -87,6 +94,12 @@ export const BACKSTAGE_TABS = [
     id: 'gestion-mjs',
     label: 'Gestión MJS',
     icon: Users,
+    roles: [ROLES.COORDINADOR],
+  },
+  {
+    id: 'nomina',
+    label: 'Puntualidad y Nómina',
+    icon: Clock,
     roles: [ROLES.COORDINADOR],
   },
   {
@@ -144,7 +157,7 @@ export function BackstageShell({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const GROUPED_IDS = new Set(['pepsal', 'gestion-mjs', 'admin', 'editor', 'bitacora', 'perfil']);
+  const GROUPED_IDS = new Set(['pepsal', 'gestion-mjs', 'nomina', 'admin', 'editor', 'bitacora', 'perfil']);
   const visibleTabs = BACKSTAGE_TABS.filter((t) => t.roles.includes(role));
   const primaryTabs =
     role === ROLES.ANIMADOR

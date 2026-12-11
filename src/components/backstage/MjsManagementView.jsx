@@ -167,7 +167,88 @@ export function MjsManagementView({
   const [togglingAccessId, setTogglingAccessId] = useState('');
   const [processingPhoto, setProcessingPhoto] = useState(false);
   const [projectorOpen, setProjectorOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
+  const [cleaningDupes, setCleaningDupes] = useState(false);
   const modalPhotoInputRef = useRef(null);
+
+  // Detector automático de posibles duplicados (mismo nombre normalizado o mismo teléfono)
+  const duplicateGroups = useMemo(() => {
+    const byKey = new Map();
+    const seenMemberIds = new Set();
+    const groups = [];
+
+    // 1) Agrupar por nombre completo normalizado
+    members.forEach((m) => {
+      const nKey = normalizePersonKey(m.fullName || '');
+      if (!nKey || nKey.length < 4) return;
+      if (!byKey.has(`n:${nKey}`)) byKey.set(`n:${nKey}`, []);
+      byKey.get(`n:${nKey}`).push(m);
+    });
+    byKey.forEach((list) => {
+      if (list.length > 1) {
+        const sorted = [...list].sort((a, b) =>
+          String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+        );
+        sorted.forEach((m) => seenMemberIds.add(m.id));
+        groups.push({
+          key: `name-${sorted[0].id}`,
+          reason: 'Mismo nombre completo',
+          title: sorted[0].fullName,
+          items: sorted,
+        });
+      }
+    });
+
+    // 2) Agrupar restantes por mismo teléfono (últimos 10 dígitos)
+    const byPhone = new Map();
+    members.forEach((m) => {
+      if (seenMemberIds.has(m.id)) return;
+      const d = String(m.phone || '').replace(/\D/g, '').slice(-10);
+      if (d.length < 8) return;
+      if (!byPhone.has(d)) byPhone.set(d, []);
+      byPhone.get(d).push(m);
+    });
+    byPhone.forEach((list, phoneKey) => {
+      if (list.length > 1) {
+        const sorted = [...list].sort((a, b) =>
+          String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+        );
+        groups.push({
+          key: `phone-${phoneKey}`,
+          reason: `Mismo teléfono (${phoneKey})`,
+          title: sorted[0].fullName,
+          items: sorted,
+        });
+      }
+    });
+
+    return groups;
+  }, [members]);
+
+  const handleKeepNewestInGroup = async (group) => {
+    if (!group || group.items.length < 2) return;
+    const [, ...toRemove] = group.items;
+    if (
+      !window.confirm(
+        `¿Conservar el registro más reciente de "${group.title}" y eliminar ${toRemove.length} duplicado(s)?`
+      )
+    ) {
+      return;
+    }
+    setCleaningDupes(true);
+    try {
+      for (const dup of toRemove) {
+        await mjsDirectoryService.deleteMember(dup.id);
+      }
+      const removedIds = new Set(toRemove.map((d) => d.id));
+      setMembers((prev) => prev.filter((m) => !removedIds.has(m.id)));
+      onToast?.(`Se eliminaron ${toRemove.length} duplicado(s) de ${group.title}`, 'success');
+    } catch {
+      onToast?.('No se pudieron eliminar algunos duplicados.', 'error');
+    } finally {
+      setCleaningDupes(false);
+    }
+  };
 
   const handleModalPhotoSelect = async (e) => {
     const file = e.target.files?.[0];
@@ -198,6 +279,8 @@ export function MjsManagementView({
       ]);
       setMembers(dirList);
       setRegistrations(regList);
+      // Sincronizar silenciosamente el índice privado de Inscripción Rápida MJS
+      mjsDirectoryService.syncAllLookupEntries(dirList).catch(() => {});
     } catch (err) {
       console.warn('Error al cargar Directorio MJS:', err);
       if (onToast) onToast('No se pudo cargar el Directorio MJS.', 'error');
@@ -651,6 +734,31 @@ export function MjsManagementView({
             </div>
           </section>
 
+          {/* Alerta de posibles duplicados */}
+          {duplicateGroups.length > 0 && (
+            <section className="rounded-3xl bg-amber-50 border-2 border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs sm:text-sm font-black text-amber-950">
+                    Se detectaron {duplicateGroups.length} persona(s) con registros duplicados en el
+                    Directorio MJS
+                  </div>
+                  <p className="text-[11px] text-amber-900/90">
+                    Puedes revisar cada caso lado a lado y conservar solo la ficha más reciente.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicatesOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs px-4 py-2 shrink-0 shadow-xs"
+              >
+                <span>Revisar y limpiar duplicados</span>
+              </button>
+            </section>
+          )}
+
           {/* Filtros y Acciones */}
           <section className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -815,7 +923,17 @@ export function MjsManagementView({
                             <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
                               <Cake className="h-3.5 w-3.5 text-amber-500" />
                               {formatBirthdayShort(m.birthDate)}
-                              {age !== null ? ` (${age} años)` : ''}
+                              {age !== null ? (
+                                age < 5 ? (
+                                  <span className="text-amber-600 font-extrabold">
+                                    (año por corregir)
+                                  </span>
+                                ) : (
+                                  ` (${age} años)`
+                                )
+                              ) : (
+                                ''
+                              )}
                             </span>
                           )}
                           {m.phone && (
@@ -1559,6 +1677,96 @@ export function MjsManagementView({
         member={birthdayCardMember}
         onToast={onToast}
       />
+
+      {/* Modal Revisar y Limpiar Duplicados */}
+      <Modal
+        open={duplicatesOpen}
+        onClose={() => setDuplicatesOpen(false)}
+        title={`Posibles Duplicados en Directorio MJS (${duplicateGroups.length})`}
+        maxWidth="max-w-2xl"
+      >
+        {duplicateGroups.length === 0 ? (
+          <div className="py-8 text-center text-sm font-bold text-emerald-700">
+            ✓ ¡Excelente! No quedan registros duplicados en el Directorio MJS.
+          </div>
+        ) : (
+          <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            {duplicateGroups.map((grp) => (
+              <div
+                key={grp.key}
+                className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-black text-slate-900">{grp.title}</div>
+                    <div className="text-[11px] font-bold text-amber-800">
+                      {grp.reason} · {grp.items.length} registros encontrados
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={cleaningDupes}
+                    onClick={() => handleKeepNewestInGroup(grp)}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-[11px] px-3 py-1.5"
+                  >
+                    Conservar más reciente y limpiar
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {grp.items.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className="rounded-xl bg-white border border-slate-200 p-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-black text-slate-900">{item.fullName}</span>
+                          {idx === 0 && (
+                            <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[10px] font-extrabold">
+                              Más reciente
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {item.plantel} · {(item.associations || []).join(', ') || 'Sin asociación'}{' '}
+                          {item.phone ? `· Tel: ${item.phone}` : ''}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Registrado:{' '}
+                          {item.createdAt
+                            ? new Date(item.createdAt).toLocaleString('es-MX')
+                            : 'Sin fecha'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={cleaningDupes}
+                        onClick={async () => {
+                          if (!window.confirm(`¿Eliminar este registro de "${item.fullName}"?`))
+                            return;
+                          setCleaningDupes(true);
+                          try {
+                            await mjsDirectoryService.deleteMember(item.id);
+                            setMembers((prev) => prev.filter((m) => m.id !== item.id));
+                            onToast?.('Registro duplicado eliminado', 'info');
+                          } finally {
+                            setCleaningDupes(false);
+                          }
+                        }}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                        title="Eliminar este registro"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       {/* Proyector QR en pantalla completa */}
       {projectorOpen && (

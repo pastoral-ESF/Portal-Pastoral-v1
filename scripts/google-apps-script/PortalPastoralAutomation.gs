@@ -90,6 +90,12 @@ function doPost(e) {
       );
     }
 
+    if (action === 'sendPayrollReportPdf') {
+      return jsonResponse(
+        handleSendPayrollReportPdf_(data.report, data.recipients || '', data.logos || {})
+      );
+    }
+
     if (action === 'testMonthlySummary') {
       return jsonResponse(runMonthlyExecutiveSummary_(data.overrideRecipients || '', true));
     }
@@ -480,24 +486,45 @@ function handleSendRegistrationConfirmation_(ev, reg, cfg) {
   const instrucciones = (cfg && cfg.instructions) ? String(cfg.instructions).trim() : '';
   const requierePermiso = Boolean(cfg && cfg.fields && cfg.fields.trackPermission);
 
+  const emailBadge = (cfg && cfg.emailBadge) ? String(cfg.emailBadge).trim() : 'Confirmación de Inscripción · Pastoral ESFER';
+  const emailHeading = (cfg && cfg.emailHeading) ? String(cfg.emailHeading).trim() : '¡Inscripción Confirmada!';
+  const emailHeaderBg = (cfg && cfg.emailHeaderBg) ? String(cfg.emailHeaderBg).trim() : 'linear-gradient(135deg,#065f46,#047857)';
+  const emailIntro = (cfg && cfg.emailIntro)
+    ? esc_(String(cfg.emailIntro).trim())
+    : 'Hola <strong>' + esc_(reg.fullName || 'participante') + '</strong>, tu registro quedó confirmado correctamente. Aquí tienes los detalles del evento:';
+  const emailSubject = (cfg && cfg.emailSubject)
+    ? String(cfg.emailSubject).trim()
+    : '✅ Confirmación de Inscripción · ' + ev.title + ' — Pastoral ESFER';
+  const instructionsLabel = (cfg && cfg.emailInstructionsLabel) ? String(cfg.emailInstructionsLabel).trim() : 'Indicaciones:';
+
+  const extraRows = Array.isArray(reg && reg.customAnswers)
+    ? reg.customAnswers
+        .filter(function (c) { return c && c.label && c.value; })
+        .map(function (c) {
+          return '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">' + esc_(c.label) + '</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(c.value) + '</td></tr>';
+        })
+        .join('')
+    : '';
+
   const html =
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#f8fafc;padding:20px;">' +
-      '<div style="background:linear-gradient(135deg,#065f46,#047857);color:#ffffff;padding:20px 24px;border-radius:16px 16px 0 0;">' +
-        '<div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#a7f3d0;">Confirmación de Inscripción · Pastoral ESFER</div>' +
-        '<h1 style="margin:6px 0 4px;font-size:20px;">¡Inscripción Confirmada!</h1>' +
-        '<div style="font-size:13px;color:#d1fae5;">' + esc_(ev.title) + '</div>' +
+      '<div style="background:' + emailHeaderBg + ';color:#ffffff;padding:20px 24px;border-radius:16px 16px 0 0;">' +
+        '<div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#fde047;">' + esc_(emailBadge) + '</div>' +
+        '<h1 style="margin:6px 0 4px;font-size:20px;">' + esc_(emailHeading) + '</h1>' +
+        '<div style="font-size:13px;color:#e0e7ff;">' + esc_(ev.title) + '</div>' +
       '</div>' +
       '<div style="background:#ffffff;padding:20px 24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 16px 16px;color:#1e293b;font-size:13px;line-height:1.55;">' +
-        '<p style="margin:0 0 12px;">Hola <strong>' + esc_(reg.fullName || 'participante') + '</strong>, tu registro quedó confirmado correctamente. Aquí tienes los detalles del evento:</p>' +
+        '<p style="margin:0 0 12px;">' + emailIntro + '</p>' +
         '<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:16px;">' +
-          (fecha ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;width:30%;">Fecha</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(fecha) + '</td></tr>' : '') +
-          (horario ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Horario</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(horario) + '</td></tr>' : '') +
+          (fecha ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;width:32%;">Fecha</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(fecha) + '</td></tr>' : '') +
+          (horario ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Hora</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(horario) + '</td></tr>' : '') +
           '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Lugar</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(lugar) + '</td></tr>' +
           (reg.plantel ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Plantel</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(reg.plantel) + '</td></tr>' : '') +
-          (reg.level || reg.gradeGroup ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Nivel / Grado</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_([reg.level, reg.gradeGroup].filter(Boolean).join(' · ')) + '</td></tr>' : '') +
+          (reg.level || reg.gradeGroup ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">Grupo</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_([reg.level, reg.gradeGroup].filter(Boolean).join(' · ')) + '</td></tr>' : '') +
           (reg.mjsGroup ? '<tr><td style="padding:6px 8px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;">MJS</td><td style="padding:6px 8px;border:1px solid #e2e8f0;">' + esc_(reg.mjsGroup) + '</td></tr>' : '') +
+          extraRows +
         '</table>' +
-        (instrucciones ? '<div style="background:#f1f5f9;border-left:4px solid #2B3890;padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:12.5px;"><strong>Indicaciones:</strong><br/>' + esc_(instrucciones) + '</div>' : '') +
+        (instrucciones ? '<div style="background:#f1f5f9;border-left:4px solid #2B3890;padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:12.5px;"><strong>' + esc_(instructionsLabel) + '</strong><br/>' + esc_(instrucciones) + '</div>' : '') +
         (requierePermiso ? '<div style="background:#fffbeb;border:1px solid #fcd34d;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:12px;color:#92400e;"><strong>📄 Recordatorio importante:</strong> Esta actividad requiere entregar el formato de autorización firmado por padre, madre o tutor.</div>' : '') +
         '<p style="font-size:12px;color:#64748b;margin:0;text-align:center;"><em>«La caridad es paciente, la caridad es benigna»</em><br/>Departamento de Pastoral · ESFER Salesianos Chihuahua</p>' +
       '</div>' +
@@ -505,12 +532,108 @@ function handleSendRegistrationConfirmation_(ev, reg, cfg) {
 
   MailApp.sendEmail({
     to: email,
-    subject: '✅ Confirmación de Inscripción · ' + ev.title + ' — Pastoral ESFER',
+    subject: emailSubject,
     htmlBody: html,
     name: 'Departamento de Pastoral · ESFER Salesianos',
   });
 
   return { ok: true, message: 'Correo de confirmación enviado a ' + email };
+}
+
+function handleSendPayrollReportPdf_(report, recipientsRaw, logos) {
+  const recipients = parseEmailList_(recipientsRaw || '');
+  if (recipients.length === 0) {
+    return { ok: false, error: 'Indica al menos un correo destinatario (Contabilidad / Estudios).' };
+  }
+  if (!report || !Array.isArray(report.rows)) {
+    return { ok: false, error: 'Faltan los datos del reporte de puntualidad.' };
+  }
+
+  const startDate = String(report.startDate || '');
+  const endDate = String(report.endDate || '');
+  const coordName = String(report.coordinatorName || 'Departamento de Pastoral');
+  const esferLogo = logos && logos.esfer ? '<img src="' + logos.esfer + '" style="height:44px;width:auto;" />' : '';
+  const pastoralLogo = logos && logos.pastoral ? '<img src="' + logos.pastoral + '" style="height:44px;width:auto;" />' : '';
+
+  const rowsHtml = report.rows.map(function (r) {
+    const bonoBg = r.bono === 'SI' ? '#DCFCE7' : '#FEE2E2';
+    const bonoFg = r.bono === 'SI' ? '#166534' : '#991B1B';
+    const retBg = r.retardos === 'SI' ? '#FEF3C7' : '#F1F5F9';
+    const retFg = r.retardos === 'SI' ? '#92400E' : '#475569';
+    const falBg = r.faltas === 'SI' ? '#FEE2E2' : '#F1F5F9';
+    const falFg = r.faltas === 'SI' ? '#991B1B' : '#475569';
+    return '<tr>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;font-weight:700;">' + esc_(r.no) + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;font-weight:700;">' + esc_(r.name) + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;">' + esc_(r.plantel) + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;"><span style="background:' + retBg + ';color:' + retFg + ';padding:2px 7px;border-radius:10px;font-weight:800;font-size:10px;">' + esc_(r.retardos) + '</span></td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;">' + esc_(r.cuandoRetardos || '—') + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;">' + esc_(r.tiempo || '—') + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;"><span style="background:' + falBg + ';color:' + falFg + ';padding:2px 7px;border-radius:10px;font-weight:800;font-size:10px;">' + esc_(r.faltas) + '</span></td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;">' + esc_(r.cuandoFaltas || '—') + '</td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;text-align:center;"><span style="background:' + bonoBg + ';color:' + bonoFg + ';padding:2px 7px;border-radius:10px;font-weight:800;font-size:10px;">' + esc_(r.bono + (r.bonoNote ? ' ' + r.bonoNote : '')) + '</span></td>' +
+      '<td style="padding:6px;border:1px solid #cbd5e1;">' + esc_(r.comentarios || '') + '</td>' +
+    '</tr>';
+  }).join('');
+
+  const pdfHtml =
+    '<!doctype html><html><head><meta charset="utf-8"><style>' +
+    '@page{size:letter landscape;margin:0.5in;}' +
+    'body{font-family:Arial,Helvetica,sans-serif;color:#1e293b;font-size:11px;}' +
+    '</style></head><body>' +
+    '<table style="width:100%;border-bottom:3px solid #2B3890;padding-bottom:8px;margin-bottom:12px;"><tr>' +
+      '<td style="width:140px;">' + esferLogo + '</td>' +
+      '<td style="text-align:center;"><div style="font-size:10px;font-weight:800;color:#2B3890;text-transform:uppercase;">Departamento de Pastoral · ESFER Salesianos Chihuahua</div>' +
+      '<div style="font-size:17px;font-weight:900;color:#141D4F;margin-top:2px;">REPORTE DE PUNTUALIDAD Y ASISTENCIA</div></td>' +
+      '<td style="width:140px;text-align:right;">' + pastoralLogo + '</td>' +
+    '</tr></table>' +
+    '<div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:7px 12px;margin-bottom:12px;font-size:11.5px;">' +
+      '<strong>Periodo:</strong> Del ' + esc_(startDate) + ' al ' + esc_(endDate) + ' &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Personal:</strong> Tiempo Completo' +
+    '</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:10.5px;">' +
+      '<thead><tr style="background:#141D4F;color:#ffffff;">' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">No.</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;text-align:left;">Nombre</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">Plantel</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">Retardos</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">¿Cuándo?</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">Tiempo</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">Faltas</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">¿Cuándo?</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;">Bono</th>' +
+        '<th style="padding:7px 5px;border:1px solid #141D4F;text-align:left;">Comentarios</th>' +
+      '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+    '<div style="margin-top:28px;font-size:10.5px;color:#334155;">' +
+      '<strong>Elaboró:</strong> ' + esc_(coordName) + ' · Departamento de Pastoral · ESFER Salesianos Chihuahua' +
+    '</div></body></html>';
+
+  const fileName = 'Reporte-Puntualidad-Pastoral-' + startDate + '-al-' + endDate + '.pdf';
+  const pdfBlob = Utilities.newBlob(pdfHtml, 'text/html', fileName).getAs('application/pdf');
+  pdfBlob.setName(fileName);
+
+  const emailHtml =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;background:#f8fafc;padding:20px;">' +
+      '<div style="background:linear-gradient(135deg,#141D4F,#2B3890);color:#ffffff;padding:18px 22px;border-radius:14px 14px 0 0;">' +
+        '<div style="font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#fde047;">Departamento de Pastoral · ESFER Salesianos</div>' +
+        '<h1 style="margin:6px 0 4px;font-size:18px;">Reporte de Puntualidad y Asistencia</h1>' +
+        '<div style="font-size:12.5px;color:#e0e7ff;">Periodo: Del ' + esc_(startDate) + ' al ' + esc_(endDate) + '</div>' +
+      '</div>' +
+      '<div style="background:#ffffff;padding:18px 22px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 14px 14px;color:#1e293b;font-size:13px;line-height:1.55;">' +
+        '<p style="margin:0 0 10px;">Estimados compañeros de <strong>Contabilidad</strong> y <strong>Estudios / Disciplina</strong>:</p>' +
+        '<p style="margin:0 0 12px;">Adjuntamos en formato <strong>PDF</strong> el Reporte de Puntualidad y Asistencia del Departamento de Pastoral correspondiente al periodo del <strong>' + esc_(startDate) + '</strong> al <strong>' + esc_(endDate) + '</strong>.</p>' +
+        '<p style="margin:0;font-size:12px;color:#64748b;">Saludos cordiales,<br/><strong>' + esc_(coordName) + '</strong> · Departamento de Pastoral · ESFER Salesianos Chihuahua</p>' +
+      '</div>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: recipients.join(','),
+    subject: 'Reporte de Puntualidad y Asistencia · Pastoral (' + startDate + ' al ' + endDate + ')',
+    htmlBody: emailHtml,
+    attachments: [pdfBlob],
+    name: 'Departamento de Pastoral · ESFER Salesianos',
+  });
+
+  return { ok: true, message: 'Reporte PDF enviado a ' + recipients.join(', ') };
 }
 
 // ============================================================================

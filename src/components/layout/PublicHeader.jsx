@@ -8,6 +8,7 @@ import {
   HeartHandshake,
   Sun,
   Lock,
+  QrCode,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 
@@ -77,19 +78,29 @@ export function PublicHeader({ activeTab, onSelectTab, onOpenBackstage, backstag
           })}
         </nav>
 
-        {/* Botón de acceso a la Administración Pastoral */}
-        <button
-          type="button"
-          onClick={onOpenBackstage}
-          className="inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-2 text-xs font-bold border border-pastoral/25 bg-pastoral/5 text-pastoral-deep hover:bg-pastoral hover:text-white transition-all shrink-0"
-          title="Ir a la Administración del Departamento de Pastoral"
-        >
-          <Lock className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">
-            {backstageRole ? 'Volver a Administración' : 'Iniciar Sesión'}
-          </span>
-          <span className="sm:hidden">{backstageRole ? 'Admin' : 'Entrar'}</span>
-        </button>
+        {/* Accesos rápidos: Mis Pases + Administración Pastoral */}
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href="#mis-pases"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold border border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-600 hover:text-white transition-all"
+            title="Abrir mi tarjetero de Pases y Permisos vigentes"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span>Mis Pases</span>
+          </a>
+          <button
+            type="button"
+            onClick={onOpenBackstage}
+            className="inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-2 text-xs font-bold border border-pastoral/25 bg-pastoral/5 text-pastoral-deep hover:bg-pastoral hover:text-white transition-all shrink-0"
+            title="Ir a la Administración del Departamento de Pastoral"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">
+              {backstageRole ? 'Volver a Administración' : 'Iniciar Sesión'}
+            </span>
+            <span className="sm:hidden">{backstageRole ? 'Admin' : 'Entrar'}</span>
+          </button>
+        </div>
       </div>
     </header>
   );

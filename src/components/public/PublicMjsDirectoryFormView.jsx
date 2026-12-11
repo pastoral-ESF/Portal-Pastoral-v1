@@ -17,6 +17,12 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import {
+  sanitizeNameInput,
+  validateFullName,
+  sanitizePhoneInput,
+  validateMexicanPhone,
+} from '../../utils/formValidation';
 import { LogoImage } from '../common/LogoImage';
 import {
   mjsDirectoryService,
@@ -112,7 +118,29 @@ export function PublicMjsDirectoryFormView({
       return;
     }
     if (!birthDate) {
-      setError('Por favor selecciona tu fecha de nacimiento.');
+      setError('Por favor selecciona tu día, mes y año de nacimiento.');
+      return;
+    }
+    const birthMatch = String(birthDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!birthMatch) {
+      setError('Por favor selecciona una fecha de nacimiento válida (día, mes y año).');
+      return;
+    }
+    const bYear = Number(birthMatch[1]);
+    const bMonth = Number(birthMatch[2]);
+    const bDay = Number(birthMatch[3]);
+    const nowDate = new Date();
+    let calcAge = nowDate.getFullYear() - bYear;
+    if (
+      nowDate.getMonth() + 1 < bMonth ||
+      (nowDate.getMonth() + 1 === bMonth && nowDate.getDate() < bDay)
+    ) {
+      calcAge -= 1;
+    }
+    if (calcAge < 6 || calcAge > 99) {
+      setError(
+        'Revisa tu año de nacimiento: asegúrate de seleccionar el año en que naciste (no el año actual).'
+      );
       return;
     }
     if (associations.length === 0) {
@@ -134,16 +162,39 @@ export function PublicMjsDirectoryFormView({
       emergencyContactRelationship === 'Otro'
         ? emergencyContactCustomRel.trim()
         : emergencyContactRelationship;
-    if (!emergencyContactName.trim()) {
-      setError('Por favor escribe el nombre completo de tu contacto de emergencia.');
+    const myFullNameErr = validateFullName(
+      [firstName, paternalLastName, maternalLastName].join(' '),
+      'tu nombre y apellidos'
+    );
+    if (myFullNameErr) {
+      setError(myFullNameErr);
+      return;
+    }
+    if (phone.trim()) {
+      const myPhoneErr = validateMexicanPhone(phone, 'tu teléfono o WhatsApp');
+      if (myPhoneErr) {
+        setError(myPhoneErr);
+        return;
+      }
+    }
+    const emgNameErr = validateFullName(
+      emergencyContactName,
+      'el nombre completo de tu contacto de emergencia'
+    );
+    if (emgNameErr) {
+      setError(emgNameErr);
       return;
     }
     if (!finalRelationship) {
       setError('Por favor indica el parentesco de tu contacto de emergencia.');
       return;
     }
-    if (!emergencyContactPhone.trim()) {
-      setError('Por favor escribe el teléfono de tu contacto de emergencia.');
+    const emgPhoneErr = validateMexicanPhone(
+      emergencyContactPhone,
+      'el teléfono de tu contacto de emergencia'
+    );
+    if (emgPhoneErr) {
+      setError(emgPhoneErr);
       return;
     }
     if (!allergies.trim()) {
@@ -159,6 +210,23 @@ export function PublicMjsDirectoryFormView({
 
     setSubmitting(true);
     try {
+      const candidateFullName = [firstName, paternalLastName, maternalLastName]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .join(' ');
+      const isDuplicate = await mjsDirectoryService.checkDuplicateMember({
+        fullName: candidateFullName,
+        phone: phone.trim(),
+        birthDate,
+      });
+      if (isDuplicate) {
+        setError(
+          '¡Ya existe un registro tuyo en el Directorio del MJS! No necesitas volver a registrarte. Si cambiaste de teléfono, foto o asociación, avisa a tu animador o al Departamento de Pastoral para actualizar tu ficha.'
+        );
+        setSubmitting(false);
+        return;
+      }
+
       const saved = await mjsDirectoryService.addMember({
         firstName: firstName.trim(),
         paternalLastName: paternalLastName.trim(),
@@ -403,7 +471,7 @@ export function PublicMjsDirectoryFormView({
                 type="text"
                 required
                 value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
+                onChange={(e) => setFirstName(sanitizeNameInput(e.target.value))}
                 placeholder="Ej. María José"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
@@ -416,7 +484,7 @@ export function PublicMjsDirectoryFormView({
                 type="text"
                 required
                 value={paternalLastName}
-                onChange={(e) => setPaternalLastName(e.target.value)}
+                onChange={(e) => setPaternalLastName(sanitizeNameInput(e.target.value))}
                 placeholder="Ej. Hernández"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
@@ -429,27 +497,92 @@ export function PublicMjsDirectoryFormView({
                 type="text"
                 required
                 value={maternalLastName}
-                onChange={(e) => setMaternalLastName(e.target.value)}
+                onChange={(e) => setMaternalLastName(sanitizeNameInput(e.target.value))}
                 placeholder="Ej. López"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
             </div>
           </div>
 
-          {/* Fecha de nacimiento */}
+          {/* Fecha de nacimiento (Día / Mes / Año explícitos para evitar año actual por error) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 uppercase">
                 <Cake className="h-3.5 w-3.5 text-pastoral" />
                 <span>Fecha de nacimiento *</span>
               </label>
-              <input
-                type="date"
-                required
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
-              />
+              {(() => {
+                const [bY = '', bM = '', bD = ''] = String(birthDate || '').split('-');
+                const maxBirthYear = new Date().getFullYear() - 6;
+                const years = [];
+                for (let y = maxBirthYear; y >= 1945; y -= 1) years.push(y);
+                const months = [
+                  ['01', 'Ene'],
+                  ['02', 'Feb'],
+                  ['03', 'Mar'],
+                  ['04', 'Abr'],
+                  ['05', 'May'],
+                  ['06', 'Jun'],
+                  ['07', 'Jul'],
+                  ['08', 'Ago'],
+                  ['09', 'Sep'],
+                  ['10', 'Oct'],
+                  ['11', 'Nov'],
+                  ['12', 'Dic'],
+                ];
+                const updateParts = (nextY, nextM, nextD) => {
+                  if (!nextY && !nextM && !nextD) {
+                    setBirthDate('');
+                    return;
+                  }
+                  setBirthDate(`${nextY || ''}-${nextM || ''}-${nextD || ''}`);
+                };
+                return (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <select
+                      required
+                      value={bD}
+                      onChange={(e) => updateParts(bY, bM, e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                    >
+                      <option value="">Día</option>
+                      {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map(
+                        (d) => (
+                          <option key={d} value={d}>
+                            {Number(d)}
+                          </option>
+                        )
+                      )}
+                    </select>
+                    <select
+                      required
+                      value={bM}
+                      onChange={(e) => updateParts(bY, e.target.value, bD)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                    >
+                      <option value="">Mes</option>
+                      {months.map(([val, lbl]) => (
+                        <option key={val} value={val}>
+                          {lbl}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={bY}
+                      onChange={(e) => updateParts(e.target.value, bM, bD)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                    >
+                      <option value="">Año</option>
+                      {years.map((y) => (
+                        <option key={y} value={String(y)}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="space-y-1">
@@ -547,13 +680,16 @@ export function PublicMjsDirectoryFormView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
             <div className="space-y-1">
               <label className="block text-xs font-extrabold text-slate-700 uppercase">
-                Teléfono / WhatsApp <span className="text-slate-400 font-normal normal-case">(opcional)</span>
+                Teléfono / WhatsApp (10 dígitos){' '}
+                <span className="text-slate-400 font-normal normal-case">(opcional)</span>
               </label>
               <input
                 type="tel"
+                inputMode="numeric"
+                maxLength={10}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Ej. 614 123 4567"
+                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+                placeholder="Ej. 6141234567"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
             </div>
@@ -596,7 +732,7 @@ export function PublicMjsDirectoryFormView({
                   type="text"
                   required
                   value={emergencyContactName}
-                  onChange={(e) => setEmergencyContactName(e.target.value)}
+                  onChange={(e) => setEmergencyContactName(sanitizeNameInput(e.target.value))}
                   placeholder="Ej. Laura López"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300/40 focus:border-rose-400"
                 />
@@ -623,14 +759,16 @@ export function PublicMjsDirectoryFormView({
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-extrabold text-slate-700 uppercase">
-                  Teléfono de emergencia *
+                  Teléfono de emergencia (10 dígitos) *
                 </label>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
                   required
                   value={emergencyContactPhone}
-                  onChange={(e) => setEmergencyContactPhone(e.target.value)}
-                  placeholder="Ej. 614 987 6543"
+                  onChange={(e) => setEmergencyContactPhone(sanitizePhoneInput(e.target.value))}
+                  placeholder="Ej. 6149876543"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-300/40 focus:border-rose-400"
                 />
               </div>

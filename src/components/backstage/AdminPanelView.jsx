@@ -26,6 +26,10 @@ import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { evaluationService } from '../../services/evaluationService';
 import { registrationService } from '../../services/registrationService';
 import { marcoFormativoService } from '../../services/marcoFormativoService';
+import { transportPermitService } from '../../services/transportPermitService';
+import { mjsDirectoryService } from '../../services/mjsDirectoryService';
+import { mjsStudyService } from '../../services/mjsStudyService';
+import { mjsSessionService } from '../../services/mjsSessionService';
 import { automationService } from '../../services/automationService';
 
 const BLANK_NOTICE = {
@@ -383,32 +387,73 @@ export function AdminPanelView({
     }
   };
 
+  const collectFullBackupPayload = async ({ lightImages = false } = {}) => {
+    const [
+      evaluations,
+      registrations,
+      marcoFormativo,
+      transportPermitsRaw,
+      mjsDirectoryRaw,
+      mjsStudyResponses,
+      mjsSessions,
+    ] = await Promise.all([
+      evaluationService.listAllResponses().catch(() => []),
+      registrationService.listAllRegistrations().catch(() => []),
+      marcoFormativoService.listAllResponses().catch(() => []),
+      transportPermitService.listAllPermits().catch(() => []),
+      mjsDirectoryService.listAllMembers().catch(() => []),
+      mjsStudyService.listAllResponses().catch(() => []),
+      mjsSessionService.listAllSessions().catch(() => []),
+    ]);
+
+    const transportPermits = lightImages
+      ? transportPermitsRaw.map(({ inePhotoDataUrl, ...rest }) => ({
+          ...rest,
+          hasInePhoto: Boolean(inePhotoDataUrl),
+        }))
+      : transportPermitsRaw;
+
+    const mjsDirectory = lightImages
+      ? mjsDirectoryRaw.map(({ photoDataUrl, ...rest }) => ({
+          ...rest,
+          hasPhoto: Boolean(photoDataUrl),
+        }))
+      : mjsDirectoryRaw;
+
+    const cleanRegistrations = lightImages
+      ? registrations.map(({ photoDataUrl, ...rest }) => ({
+          ...rest,
+          hasPhoto: Boolean(photoDataUrl),
+        }))
+      : registrations;
+
+    return {
+      format: 'portal-pastoral-esfer-backup',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      db: fullDb,
+      evaluations,
+      registrations: cleanRegistrations,
+      marcoFormativo,
+      transportPermits,
+      mjsDirectory,
+      mjsStudyResponses,
+      mjsSessions,
+    };
+  };
+
   const handleBackupFullDbToDrive = async () => {
     if (!fullDb) return;
     setBackingUpDrive(true);
     setDriveStatus(null);
     try {
       const cfg = buildDriveConfig();
-      const [evaluations, registrations, marcoFormativo] = await Promise.all([
-        evaluationService.listAllResponses().catch(() => []),
-        registrationService.listAllRegistrations().catch(() => []),
-        marcoFormativoService.listAllResponses().catch(() => []),
-      ]);
-
-      const payload = {
-        format: 'portal-pastoral-esfer-backup',
-        version: 2,
-        exportedAt: new Date().toISOString(),
-        db: fullDb,
-        evaluations,
-        registrations,
-        marcoFormativo,
-      };
+      const payload = await collectFullBackupPayload({ lightImages: true });
 
       const res = await automationService.backupFullDb(cfg, payload);
       setDriveStatus({
         ok: true,
-        message: `Respaldo guardado en Google Drive: ${res.fileName}`,
+        message: `Respaldo guardado en Google Drive: ${res.fileName} (${payload.registrations.length} inscripciones, ${payload.transportPermits.length} permisos de traslado, ${payload.mjsDirectory.length} MJS)`,
         url: res.fileUrl || res.folderUrl || '',
       });
       if (onSavePortalSettings) {
@@ -435,20 +480,7 @@ export function AdminPanelView({
     if (!fullDb) return;
     setExporting(true);
     try {
-      let evaluations = [];
-      try {
-        evaluations = await evaluationService.listAllResponses();
-      } catch (err) {
-        console.warn('No se pudieron incluir evaluaciones en el respaldo:', err);
-      }
-
-      const payload = {
-        format: 'portal-pastoral-esfer-backup',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        db: fullDb,
-        evaluations,
-      };
+      const payload = await collectFullBackupPayload({ lightImages: false });
 
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: 'application/json;charset=utf-8;',
@@ -464,7 +496,7 @@ export function AdminPanelView({
 
       if (onToast) {
         onToast(
-          `Respaldo descargado (${(fullDb.cartasDescriptivas || []).length} cartas, ${(fullDb.quickEvents || []).length} eventos, ${evaluations.length} evaluaciones)`
+          `Respaldo descargado (${(fullDb.cartasDescriptivas || []).length} cartas, ${payload.registrations.length} inscripciones, ${payload.transportPermits.length} permisos de traslado, ${payload.mjsDirectory.length} MJS)`
         );
       }
     } catch (err) {

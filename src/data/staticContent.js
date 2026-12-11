@@ -98,7 +98,59 @@ export const MJS_GROUPS = [
   },
 ];
 
-// Estructura limpia lista para capturar desde Editor Portal -> Sacramentos
+// Requisitos y Preguntas Frecuentes base para Sacramentos (rescatables desde Editor Portal -> Sacramentos)
+export const DEFAULT_SACRAMENTS_CONTENT = {
+  'primera-comunion': {
+    requirements: [
+      'Acta de bautismo original y reciente (expedida con menos de 6 meses de antigüedad) o copia legible para validación parroquial.',
+      'Copia de acta de nacimiento del estudiante.',
+      'Ficha de inscripción pastoral firmada por papá y mamá o tutores.',
+      'Asistencia regular a las sesiones de catequesis escolar (mínimo 85% de asistencia).',
+      'Participación de padres de familia en las pláticas formativas y retiro familiar.',
+      'Elección de padrino o madrina católico confirmado (si son matrimonio, casados por la Iglesia).',
+    ],
+    faqs: [
+      {
+        q: '¿Qué pasa si mi hijo(a) aún no está bautizado?',
+        a: 'Acércate con la coordinación de Pastoral de tu plantel al inicio del ciclo escolar. Acompañamos a la familia para preparar el Bautismo previo a la Primera Comunión.',
+      },
+      {
+        q: '¿Los padrinos deben tomar pláticas fuera del colegio?',
+        a: 'No es necesario si asisten a la jornada de formación que ofrece ESFER Salesianos. Si viven fuera de Chihuahua, pueden presentar constancia de pláticas de su parroquia.',
+      },
+      {
+        q: '¿Existe algún código de vestimenta para la celebración?',
+        a: 'Se sugiere vestimenta blanca sencilla y cómoda que favorezca el recogimiento, junto con vela y rosario proporcionados o bendecidos el día de la ceremonia.',
+      },
+    ],
+  },
+  confirmaciones: {
+    requirements: [
+      'Acta de bautismo actualizada (con anotación marginal si aplica).',
+      'Copia de constancia o boleta de Primera Comunión.',
+      'Carta personal del joven expresando su deseo libre de recibir el sacramento.',
+      'Asistencia al itinerario formativo de Confirmación y participación en al menos una jornada solidaria.',
+      'Asistencia obligatoria al Retiro de Confirmación (fin de semana o jornada extendida).',
+      'Padrino o madrina mayor de 16 años, católico confirmado y ejemplo de vida cristiana (no pueden ser los padres).',
+    ],
+    faqs: [
+      {
+        q: '¿Mi hijo(a) puede elegir a un familiar joven como padrino o madrina?',
+        a: 'Sí, siempre y cuando sea mayor de 16 años, haya recibido los sacramentos de iniciación (Bautismo, Comunión y Confirmación) y viva coherentemente su fe.',
+      },
+      {
+        q: '¿Se entrega boleta oficial válida ante la Arquidiócesis de Chihuahua?',
+        a: 'Sí. Todos los sacramentos celebrados en el colegio quedan registrados oficialmente en los libros parroquiales correspondientes y se expide constancia oficial.',
+      },
+      {
+        q: '¿Qué sucede si falta al retiro por causa de fuerza mayor?',
+        a: 'Es necesario avisar con anticipación a la coordinación de Pastoral para reprogramar una jornada de reposición espiritual antes de la ceremonia.',
+      },
+    ],
+  },
+};
+
+// Estructura lista para editar desde Editor Portal -> Sacramentos
 export const SACRAMENTS_WIKI = [
   {
     id: 'primera-comunion',
@@ -106,9 +158,9 @@ export const SACRAMENTS_WIKI = [
     subtitle: 'Preparación catequética para recibir a Jesús Eucaristía',
     target: 'Estudiantes de primaria ESFER Salesianos',
     color: 'pastoral',
-    requirements: [],
+    requirements: DEFAULT_SACRAMENTS_CONTENT['primera-comunion'].requirements,
     dates: [],
-    faqs: [],
+    faqs: DEFAULT_SACRAMENTS_CONTENT['primera-comunion'].faqs,
   },
   {
     id: 'confirmaciones',
@@ -116,9 +168,9 @@ export const SACRAMENTS_WIKI = [
     subtitle: 'Renovación consciente de la fe y envío del Espíritu Santo',
     target: 'Jóvenes de secundaria y preparatoria ESFER Salesianos',
     color: 'cyan',
-    requirements: [],
+    requirements: DEFAULT_SACRAMENTS_CONTENT.confirmaciones.requirements,
     dates: [],
-    faqs: [],
+    faqs: DEFAULT_SACRAMENTS_CONTENT.confirmaciones.faqs,
   },
 ];
 

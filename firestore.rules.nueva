@@ -1,0 +1,210 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------
+    // Funciones auxiliares: el rol se lee del documento users/{uid},
+    // que SOLO puede modificar Coordinación/SDB (ver más abajo).
+    // ------------------------------------------------------------------
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function hasProfile() {
+      return signedIn() && exists(profilePath());
+    }
+    function myRole() {
+      return get(profilePath()).data.role;
+    }
+    // SDB y Coordinador
+    function isAdmin() {
+      return hasProfile() && myRole() in ['sdb', 'coordinador'];
+    }
+    // SDB, Coordinador y Auxiliares de plantel
+    function isTeam() {
+      return hasProfile() && myRole() in ['sdb', 'coordinador', 'auxiliar'];
+    }
+    function isAnimator() {
+      return hasProfile() && myRole() == 'animador';
+    }
+    // Equipo pastoral + Animadores MJS
+    function isStaff() {
+      return isTeam() || isAnimator();
+    }
+    // Evita documentos gigantes enviados desde formularios públicos
+    function smallDoc() {
+      return request.resource.data.keys().size() <= 60;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function animatorAuthPath() {
+      return /databases/$(database)/documents/mjsAuthorizedAnimators/$(myEmail());
+    }
+    // Un animador puede crear SU PROPIO perfil solo si Coordinación lo autorizó
+    // y únicamente con rol "animador" y los datos de su autorización.
+    function canSelfActivate(uid) {
+      return signedIn()
+        && 'email' in request.auth.token
+        && exists(animatorAuthPath())
+        && get(animatorAuthPath()).data.authorized == true
+        && request.auth.uid == uid
+        && request.resource.data.role == 'animador'
+        && request.resource.data.email.lower() == myEmail()
+        && request.resource.data.get('plantel', 'General') == get(animatorAuthPath()).data.get('plantel', 'General')
+        && request.resource.data.get('mjsAssociations', []) == get(animatorAuthPath()).data.get('associations', []);
+    }
+
+    // ------------------------------------------------------------------
+    // Perfiles y roles
+    // ------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isTeam());
+      allow list: if isTeam();
+      allow create: if isAdmin() || canSelfActivate(uid);
+      // Cada persona solo puede cambiar su nombre; el rol/plantel solo lo cambia Coordinación
+      allow update: if isAdmin()
+        || (request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Estado compartido del portal (calendario, cartas, avisos, configuración)
+    // Lectura pública; escritura SOLO con sesión y perfil.
+    // Los envíos públicos (buzón) deben ir a /publicInbox, no aquí.
+    // ------------------------------------------------------------------
+    match /portal_pastoral/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    // Buzón público de acompañamiento: se puede enviar sin sesión, solo el equipo lo lee
+    match /publicInbox/{msgId} {
+      allow create: if smallDoc();
+      allow read, update, delete: if isTeam();
+    }
+
+    // ------------------------------------------------------------------
+    // Formularios públicos: crear sin sesión; leer/administrar solo equipo
+    // ------------------------------------------------------------------
+    match /evaluations/{evalId} {
+      allow create: if smallDoc();
+      allow read, update, delete: if isTeam();
+    }
+
+    match /marcoFormativoResponses/{respId} {
+      allow create: if smallDoc();
+      allow read, update, delete: if isTeam();
+    }
+
+    match /mjsStudyResponses/{respId} {
+      allow create: if smallDoc();
+      allow read, update, delete: if isTeam();
+    }
+
+    match /mjsDirectory/{memberId} {
+      allow create: if smallDoc();
+      allow read, update, delete: if isTeam();
+    }
+
+    // ------------------------------------------------------------------
+    // Inscripciones y pase de lista
+    // "get" público (el ID debe ser aleatorio e imposible de adivinar);
+    // "list" (consultas/listados) SOLO equipo.
+    // ------------------------------------------------------------------
+    match /registrations/{regId} {
+      allow get: if true;
+      allow list: if isTeam();
+      allow create: if smallDoc();
+      allow update: if isTeam()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attended', 'checkIns', 'updatedAt'])
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['permissionSigned', 'linkedPermitId', 'linkedPermitCode', 'updatedAt']);
+      allow delete: if isTeam();
+    }
+
+    // Permisos de traslado y bitácora de entradas/salidas
+    match /transportPermits/{permitId} {
+      allow get: if true;
+      allow list: if isTeam();
+      allow create: if smallDoc();
+      allow update: if isTeam()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['movements', 'lastMovement', 'updatedAt']);
+      allow delete: if isTeam();
+    }
+
+    // ------------------------------------------------------------------
+    // Índices por clave exacta (no listables públicamente)
+    // ------------------------------------------------------------------
+    match /mjsDirectoryLookup/{lookupKey} {
+      allow get, create: if true;
+      allow list, update, delete: if isTeam();
+    }
+
+    // "Mis pases" sin cuenta: índice que apunta a un pase. El ID es un hash
+    // (contacto + folio) calculado en el navegador; solo se abre por clave exacta.
+    // Se puede crear pero no modificar ni listar, así nadie puede pisar entradas ajenas.
+    match /passLookup/{key} {
+      allow get: if true;
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'refId', 'createdAt'])
+        && request.resource.data.kind in ['registration', 'permit'];
+      allow list, update, delete: if isTeam();
+    }
+
+    // Lista mínima para la puerta (voluntarios sin cuenta). El ID es un token aleatorio largo
+    // que viaja en el enlace de la puerta; no se puede listar. Solo el equipo la crea o regenera.
+    match /gateManifests/{token} {
+      allow get: if true;
+      allow list, create, update, delete: if isTeam();
+    }
+
+    // Detección de duplicados en formularios públicos (reemplaza consultar toda la colección).
+    // create falla si la clave ya existe, así que sirve como candado atómico.
+    match /dedupeKeys/{key} {
+      allow get: if true;
+      allow create: if request.resource.data.keys().size() <= 5;
+      allow list, update, delete: if isTeam();
+    }
+
+    match /mjsAuthorizedAnimators/{emailKey} {
+      allow get: if true;
+      allow list, create, update, delete: if isTeam();
+    }
+
+    match /studentRoster/{key} {
+      allow get: if true;
+      allow list, create, update, delete: if isTeam();
+    }
+
+    // ------------------------------------------------------------------
+    // Áreas internas
+    // ------------------------------------------------------------------
+    match /mjsSessions/{sessionId} {
+      allow read, write: if isStaff();
+    }
+
+    // Bitácora inmutable
+    match /activityLogs/{logId} {
+      allow create: if isStaff();
+      allow read: if isTeam();
+      allow update, delete: if false;
+    }
+
+    // Nómina / puntualidad: solo SDB y Coordinación
+    match /payrollConfig/{docId} {
+      allow read, write: if isAdmin();
+    }
+    match /payrollReports/{reportId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Sacramentos: solo equipo pastoral
+    match /sacramentRecords/{recordId} {
+      allow read, write: if isTeam();
+    }
+
+    // Todo lo demás queda denegado por defecto.
+  }
+}

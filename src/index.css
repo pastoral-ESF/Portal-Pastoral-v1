@@ -58,20 +58,18 @@
   }
 }
 
-/* Transición suave entre pantallas y módulos (sin transform residual para no atrapar modales fixed) */
+/* Transición suave entre pantallas y módulos (solo opacidad para no crear containing block sobre modales fixed) */
 @keyframes v11ViewEnter {
-  0% {
+  from {
     opacity: 0;
-    transform: translateY(8px);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: none;
   }
 }
 
 .v11-view-enter {
-  animation: v11ViewEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: v11ViewEnter 220ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

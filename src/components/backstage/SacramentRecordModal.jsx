@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { ShieldCheck, X, Check } from 'lucide-react';
 import {
   SACRAMENT_TYPES,
@@ -57,7 +58,7 @@ export function SacramentRecordModal({
   const modalIsFirstCommunion = formState.sacramentType === SACRAMENT_TYPES.PRIMERA_COMUNION;
   const modalGroups = getDefaultGroupsForSacrament(formState.sacramentType, formState.plantel);
 
-  return (
+  const modalContent = (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto">
         <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-100 px-5 py-4 flex items-center justify-between">
@@ -390,4 +391,6 @@ export function SacramentRecordModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

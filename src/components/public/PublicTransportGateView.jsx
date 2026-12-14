@@ -15,6 +15,7 @@ export function PublicTransportGateView({
   campaignId = '',
   syncing = false,
   initialUnlocked = false,
+  isLoggedInStaff = false,
   onChangeEvent = null,
 }) {
   const campaign = resolvePermitCampaign(portalSettings, campaignId);
@@ -29,6 +30,7 @@ export function PublicTransportGateView({
   const [loading, setLoading] = useState(false);
 
   const loadPermits = async () => {
+    if (!isLoggedInStaff) return [];
     setLoading(true);
     try {
       const list = await transportPermitService.listAllPermits();
@@ -43,10 +45,11 @@ export function PublicTransportGateView({
   };
 
   useEffect(() => {
-    if (unlocked) {
+    if (unlocked && isLoggedInStaff) {
       loadPermits();
     }
-  }, [unlocked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlocked, isLoggedInStaff]);
 
   const stats = useMemo(() => {
     const approved = permits.filter((p) => p.approvalStatus !== 'rejected');
@@ -67,7 +70,12 @@ export function PublicTransportGateView({
       forcedDir,
       settings.scanOrder || 'entry_exit'
     );
-    setPermits((prev) => prev.map((p) => (p.id === permit.id ? { ...p, ...res } : p)));
+    setPermits((prev) => {
+      const exists = prev.some((p) => p.id === permit.id);
+      return exists
+        ? prev.map((p) => (p.id === permit.id ? { ...p, ...res } : p))
+        : [{ ...permit, ...res }, ...prev];
+    });
     const mailPromise = automationService
       .notifyParentGateMovement(portalSettings, {
         permit,
@@ -234,8 +242,10 @@ export function PublicTransportGateView({
             permits={permits}
             scanOrder={settings.scanOrder || 'entry_exit'}
             askTransportOption={settings.askTransportOption === true}
+            publicGateMode={!isLoggedInStaff}
             active={unlocked}
-            onRefreshPermits={loadPermits}
+            onLookupById={(id) => transportPermitService.getPermitById(id)}
+            onRefreshPermits={isLoggedInStaff ? loadPermits : null}
             onRecordMovement={handleRecordMovement}
           />
         </div>

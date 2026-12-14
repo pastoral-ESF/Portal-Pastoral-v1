@@ -28,7 +28,9 @@ export function PublicUniversalGateView({
   const [unlocked, setUnlocked] = useState(false);
 
   const masterPin = String(portalSettings?.masterGatePin || '').trim();
-  const isLoggedInStaff = Boolean(currentUser && currentUser.role);
+  const isLoggedInStaff = Boolean(
+    currentUser && currentUser.role && currentUser.role !== 'sin_acceso'
+  );
 
   // Construir lista unificada de eventos escaneables (Permisos/Responsivas + Pases de Acceso)
   const scannableItems = useMemo(() => {
@@ -93,6 +95,7 @@ export function PublicUniversalGateView({
           campaignId={selectedTarget.campaignId}
           syncing={syncing}
           initialUnlocked
+          isLoggedInStaff={isLoggedInStaff}
           onChangeEvent={() => {
             setUnlocked(false);
             setSelectedTarget(null);
@@ -108,6 +111,7 @@ export function PublicUniversalGateView({
         config={selectedTarget.config}
         syncing={syncing}
         initialUnlocked
+        isLoggedInStaff={isLoggedInStaff}
         onChangeEvent={() => {
           setUnlocked(false);
           setSelectedTarget(null);

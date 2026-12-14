@@ -5,6 +5,7 @@ import { authService } from './services/authService';
 import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
 import { automationService } from './services/automationService';
+import { publicInboxService } from './services/publicInboxService';
 import { NOTION_CALENDAR_2026_2027 } from './data/notionCalendar2026';
 import { ToastContainer } from './components/common/ToastContainer';
 import { AppUpdateBanner } from './components/common/AppUpdateBanner';
@@ -32,6 +33,7 @@ import { PublicTransportGateView } from './components/public/PublicTransportGate
 import { PublicFamilyGuideView } from './components/public/PublicFamilyGuideView';
 import { PublicMyPassesView } from './components/public/PublicMyPassesView';
 import { PublicUniversalGateView } from './components/public/PublicUniversalGateView';
+import { PublicManifestGateView } from './components/public/PublicManifestGateView';
 
 // Vistas Backstage
 import { BackstageGate } from './components/backstage/BackstageGate';
@@ -189,6 +191,14 @@ function parseUniversalGateHash() {
   return rawHash === '#puerta' || rawHash === '#escaner';
 }
 
+function parseManifestGateHash() {
+  if (typeof window === 'undefined') return null;
+  const rawHash = (window.location.hash || '').trim();
+  const match = rawHash.match(/^#\/?puerta\/([A-Za-z0-9_-]{16,})\/?$/);
+  if (!match || !match[1]) return null;
+  return { token: match[1] };
+}
+
 export default function App() {
   const [db, setDb] = useState(() => storageService.getAllData());
   const [remoteLoaded, setRemoteLoaded] = useState(false);
@@ -200,12 +210,15 @@ export default function App() {
   const [transportPermitRoute, setTransportPermitRoute] = useState(() => parseTransportPermitHash());
   const [transportGateRoute, setTransportGateRoute] = useState(() => parseTransportGateHash());
   const [familyGuideRoute, setFamilyGuideRoute] = useState(() => parseFamilyGuideHash());
+  const [manifestGateRoute, setManifestGateRoute] = useState(() => parseManifestGateHash());
+  const [publicInboxMessages, setPublicInboxMessages] = useState([]);
   const [mode, setMode] = useState(() => {
     if (parseEvaluationHash()) return 'evaluate';
     if (parseRegistrationHash()) return 'register';
     if (parseStudyHash()) return 'study';
     if (parseMjsDirectoryHash()) return 'mjs-directory';
     if (parseMjsStudyHash()) return 'mjs-study';
+    if (parseManifestGateHash()) return 'manifest-gate';
     if (parseGateHash()) return 'gate-scanner';
     if (parsePassHash()) return 'view-pass';
     if (parseTransportPermitHash()) return 'transport-permit';
@@ -251,6 +264,15 @@ export default function App() {
   useEffect(() => {
     const unsubAuth = authService.subscribe((user) => {
       if (user) {
+        if (user.role === ROLES.SIN_ACCESO) {
+          setCurrentUser(null);
+          authService.logout().catch(() => {});
+          addToast(
+            'Tu cuenta aún no tiene acceso. Pide a Coordinación de Pastoral que la active.',
+            'error'
+          );
+          return;
+        }
         setCurrentUser(user);
         pushService.syncUserTags(user).catch(() => {});
         setBackstageTab((prev) =>
@@ -281,6 +303,7 @@ export default function App() {
       const parsedTransportPermit = parseTransportPermitHash();
       const parsedTransportGate = parseTransportGateHash();
       const parsedFamilyGuide = parseFamilyGuideHash();
+      const parsedManifestGate = parseManifestGateHash();
       setEvalRoute(parsedEval);
       setRegRoute(parsedReg);
       setStudyRoute(parsedStudy);
@@ -289,6 +312,7 @@ export default function App() {
       setTransportPermitRoute(parsedTransportPermit);
       setTransportGateRoute(parsedTransportGate);
       setFamilyGuideRoute(parsedFamilyGuide);
+      setManifestGateRoute(parsedManifestGate);
       if (parsedEval) {
         setMode('evaluate');
       } else if (parsedReg) {
@@ -299,6 +323,8 @@ export default function App() {
         setMode('mjs-directory');
       } else if (parseMjsStudyHash()) {
         setMode('mjs-study');
+      } else if (parsedManifestGate) {
+        setMode('manifest-gate');
       } else if (parsedGate) {
         setMode('gate-scanner');
       } else if (parsedPass) {
@@ -434,10 +460,32 @@ export default function App() {
     return (db.notices || []).filter((n) => n.plantel === auxPlantel || n.plantel === 'General');
   }, [db.notices, auxPlantel]);
 
+  // Cargar mensajes del buzón público desde /publicInbox cuando el equipo tiene sesión activa
+  useEffect(() => {
+    if (!isPastoralTeam) {
+      setPublicInboxMessages([]);
+      return;
+    }
+    let active = true;
+    publicInboxService
+      .listMessages()
+      .then((list) => {
+        if (active) setPublicInboxMessages(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isPastoralTeam]);
+
   const scopedMessages = useMemo(() => {
-    if (!auxPlantel) return db.accompanimentMessages || [];
-    return (db.accompanimentMessages || []).filter((m) => m.plantel === auxPlantel);
-  }, [db.accompanimentMessages, auxPlantel]);
+    const combined = [
+      ...publicInboxMessages,
+      ...(db.accompanimentMessages || []),
+    ].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    if (!auxPlantel) return combined;
+    return combined.filter((m) => m.plantel === auxPlantel);
+  }, [publicInboxMessages, db.accompanimentMessages, auxPlantel]);
 
   const unreadInboxCount = useMemo(
     () => scopedMessages.filter((m) => m.status === 'Nuevo').length,
@@ -1161,19 +1209,43 @@ export default function App() {
     addToast('Recurso eliminado', 'info');
   };
 
-  const handleSubmitAccompaniment = (msg) => {
-    const updated = storageService.addAccompanimentMessage(msg);
-    setDb(updated);
-    addToast('Tu mensaje confidencial fue enviado a Pastoral');
+  const handleSubmitAccompaniment = async (msg) => {
+    try {
+      const saved = await publicInboxService.submitMessage(msg);
+      if (isPastoralTeam) {
+        setPublicInboxMessages((prev) => [saved, ...prev]);
+      }
+      addToast('Tu mensaje confidencial fue enviado a Pastoral');
+    } catch (err) {
+      console.error('Error enviando buzón confidencial:', err);
+      addToast('No se pudo enviar tu mensaje. Intenta de nuevo en un momento.', 'error');
+    }
   };
 
-  const handleToggleMessageStatus = (id) => {
+  const handleToggleMessageStatus = async (id) => {
+    const inboxTarget = publicInboxMessages.find((m) => m.id === id);
+    if (inboxTarget) {
+      const nextStatus = inboxTarget.status === 'Atendida' ? 'Nuevo' : 'Atendida';
+      await publicInboxService.updateMessageStatus(id, nextStatus);
+      setPublicInboxMessages((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, status: nextStatus } : m))
+      );
+      addToast('Estatus de solicitud actualizado', 'info');
+      return;
+    }
     const updated = storageService.toggleMessageStatus(id);
     setDb(updated);
     addToast('Estatus de solicitud actualizado', 'info');
   };
 
-  const handleDeleteMessage = (id) => {
+  const handleDeleteMessage = async (id) => {
+    const inboxTarget = publicInboxMessages.find((m) => m.id === id);
+    if (inboxTarget) {
+      await publicInboxService.deleteMessage(id);
+      setPublicInboxMessages((prev) => prev.filter((m) => m.id !== id));
+      addToast('Solicitud eliminada del buzón', 'info');
+      return;
+    }
     const updated = storageService.deleteAccompanimentMessage(id);
     setDb(updated);
     addToast('Solicitud eliminada del buzón', 'info');
@@ -1287,10 +1359,18 @@ export default function App() {
             <PublicGateScannerView
               event={resolvedEvent}
               config={resolvedConfig}
+              isLoggedInStaff={isPastoralTeam || backstageRole === ROLES.ANIMADOR}
               syncing={!remoteLoaded}
             />
           );
         })()}
+
+        {mode === 'manifest-gate' && manifestGateRoute && (
+          <PublicManifestGateView
+            token={manifestGateRoute.token}
+            portalSettings={db.portalSettings}
+          />
+        )}
 
         {mode === 'view-pass' && passRoute && (
           <PublicPassViewerView regId={passRoute.regId} />
@@ -1309,6 +1389,7 @@ export default function App() {
           <PublicTransportGateView
             portalSettings={db.portalSettings}
             campaignId={transportGateRoute?.campaignId || 'semana-cultural'}
+            isLoggedInStaff={isPastoralTeam || backstageRole === ROLES.ANIMADOR}
             syncing={!remoteLoaded}
           />
         )}

@@ -26,9 +26,11 @@ function normalizeFolio(val = '') {
 export function TransportScannerCore({
   permits = [],
   onRefreshPermits,
+  onLookupById,
   onRecordMovement,
   scanOrder = 'entry_exit',
   askTransportOption = false,
+  publicGateMode = false,
   active = true,
 }) {
   const isExitReturn = scanOrder === 'exit_return';
@@ -84,13 +86,22 @@ export function TransportScannerCore({
     setProcessing(true);
     try {
       let found = permits.find(
-        (p) => normalizeFolio(p.permitCode) === norm || normalizeFolio(p.id) === norm
+        (p) => p.id === clean || normalizeFolio(p.permitCode) === norm || normalizeFolio(p.id) === norm
       );
+
+      // Si tenemos ID directo (QR nuevo o entrada mínima de manifiesto), consultar getDoc puntual
+      if (onLookupById && (!found || found.movements === undefined)) {
+        const lookupId = found?.id || clean;
+        const direct = await onLookupById(lookupId).catch(() => null);
+        if (direct) {
+          found = direct;
+        }
+      }
 
       if (!found && onRefreshPermits) {
         const fresh = await onRefreshPermits();
         found = (fresh || []).find(
-          (p) => normalizeFolio(p.permitCode) === norm || normalizeFolio(p.id) === norm
+          (p) => p.id === clean || normalizeFolio(p.permitCode) === norm || normalizeFolio(p.id) === norm
         );
       }
 
@@ -444,9 +455,19 @@ export function TransportScannerCore({
           autoComplete="off"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Buscar por nombre del alumno, placas, conductor o folio..."
-          className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
+          placeholder={
+            publicGateMode && permits.length === 0
+              ? 'Solicita a Pastoral el enlace secreto (/puerta/<token>) para búsqueda manual por nombre'
+              : 'Buscar por nombre del alumno, placas, conductor o folio...'
+          }
+          disabled={publicGateMode && permits.length === 0}
+          className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white disabled:opacity-70 px-3.5 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
         />
+        {publicGateMode && permits.length === 0 && (
+          <p className="text-[11px] text-amber-700 font-semibold">
+            En este modo con PIN solo opera el escáner QR (lectura puntual por ID). Para búsqueda manual por nombre, solicita a Pastoral el enlace confidencial con manifiesto.
+          </p>
+        )}
 
         {searchMatches.length > 0 && (
           <div className="space-y-1.5">

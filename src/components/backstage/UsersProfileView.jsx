@@ -66,14 +66,20 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
     try {
       await authService.saveUserProfile(
         currentUser.uid,
-        {
-          name: myForm.name.trim(),
-        },
-        { isAdminEdit: false }
+        canManageTeam
+          ? {
+              name: myForm.name.trim(),
+              plantel: myForm.plantel,
+            }
+          : {
+              name: myForm.name.trim(),
+            },
+        { isAdminEdit: canManageTeam }
       );
       onCurrentUserUpdated({
         ...currentUser,
         name: myForm.name.trim(),
+        ...(canManageTeam ? { plantel: myForm.plantel } : {}),
       });
       if (onToast) onToast('Tu nombre de perfil fue actualizado correctamente');
       fetchUsers();

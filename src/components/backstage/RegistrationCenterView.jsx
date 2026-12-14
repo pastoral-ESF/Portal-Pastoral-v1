@@ -31,6 +31,11 @@ import {
 import { buildTransportPermitLink } from '../../services/transportPermitService';
 import { automationService } from '../../services/automationService';
 import { authService } from '../../services/authService';
+import { passLookupService } from '../../services/passLookupService';
+import {
+  gateManifestService,
+  buildManifestGateLink,
+} from '../../services/gateManifestService';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { Modal } from '../common/Modal';
 import { AccessPassScannerModal } from './AccessPassScannerModal';
@@ -57,6 +62,9 @@ export function RegistrationCenterView({
   const [targetPermitCampaignId, setTargetPermitCampaignId] = useState('');
   const [masterPinOpen, setMasterPinOpen] = useState(false);
   const [masterPinDraft, setMasterPinDraft] = useState(() => portalSettings?.masterGatePin || '');
+  const [rebuildingLookup, setRebuildingLookup] = useState(false);
+  const [rebuildProgress, setRebuildProgress] = useState(null);
+  const [publishingAccessManifestId, setPublishingAccessManifestId] = useState('');
   const selectedSectionRef = useRef(null);
   const [registrations, setRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -117,6 +125,69 @@ export function RegistrationCenterView({
     loadRegistrations();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleRebuildPassLookup = async () => {
+    if (!canManageAll || rebuildingLookup) return;
+    setRebuildingLookup(true);
+    setRebuildProgress({ processed: 0, totalRecords: 0 });
+    try {
+      const res = await passLookupService.rebuildPassLookupIndex({
+        onProgress: (p) => setRebuildProgress(p),
+      });
+      onToast?.(
+        `Índice de Mis pases actualizado: ${res.createdEntries} entrada(s) nuevas (${res.totalRecords} registros revisados, ${res.skippedExisting} ya existían).`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error reconstruyendo índice passLookup:', err);
+      onToast?.('No se pudo reconstruir el índice de Mis pases.', 'error');
+    } finally {
+      setRebuildingLookup(false);
+      setRebuildProgress(null);
+    }
+  };
+
+  const handlePublishAccessPassManifest = async (ev, cfg, { regenerate = false } = {}) => {
+    if (!ev?.id || !onSavePortalSettings) return;
+    setPublishingAccessManifestId(ev.id);
+    try {
+      const existingToken = portalSettings?.accessPassManifestTokens?.[ev.id] || '';
+      const eventRegs = registrations.filter(
+        (r) =>
+          (r.eventId === ev.id || (ev.linkedQuickEventId && r.eventId === ev.linkedQuickEventId)) &&
+          r.approvalStatus !== 'rejected'
+      );
+      const res = await gateManifestService.publishManifest({
+        existingToken,
+        forceNewToken: regenerate,
+        kind: 'access_pass',
+        scopeId: ev.id,
+        eventTitle: ev.title || 'Evento ESFER',
+        sessions: cfg?.accessPass?.sessions || [],
+        entries: eventRegs,
+      });
+      onSavePortalSettings({
+        ...(portalSettings || {}),
+        accessPassManifestTokens: {
+          ...(portalSettings?.accessPassManifestTokens || {}),
+          [ev.id]: res.token,
+        },
+      });
+      const url = buildManifestGateLink(res.token);
+      navigator.clipboard?.writeText(url).catch(() => {});
+      onToast?.(
+        regenerate
+          ? `Nuevo enlace secreto de puerta generado y copiado (${res.totalEntries} pases). El anterior fue invalidado.`
+          : `Lista de puerta actualizada (${res.totalEntries} pases) y enlace copiado.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error publicando manifiesto de pases:', err);
+      onToast?.('No se pudo generar el enlace secreto de puerta.', 'error');
+    } finally {
+      setPublishingAccessManifestId('');
+    }
+  };
 
   const allKnownEvents = useMemo(
     () => [...unifiedEvents, ...customRegistrations],
@@ -628,6 +699,22 @@ export function RegistrationCenterView({
                 {portalSettings?.masterGatePin
                   ? `PIN Puerta: ${portalSettings.masterGatePin}`
                   : 'Configurar PIN Puerta'}
+              </span>
+            </button>
+          )}
+          {canManageAll && (
+            <button
+              type="button"
+              disabled={rebuildingLookup}
+              onClick={handleRebuildPassLookup}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 disabled:opacity-60 px-3 py-2 text-xs font-extrabold"
+              title="Genera las entradas faltantes en el índice seguro de Mis pases para registros anteriores"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${rebuildingLookup ? 'animate-spin' : ''}`} />
+              <span>
+                {rebuildingLookup
+                  ? `Reconstruyendo (${rebuildProgress?.processed || 0}/${rebuildProgress?.totalRecords || '...'})`
+                  : 'Reconstruir índice de Mis pases'}
               </span>
             </button>
           )}
@@ -1596,28 +1683,111 @@ export function RegistrationCenterView({
       </Modal>
 
       {/* Modal Escáner de Control de Acceso en Puerta */}
-      <AccessPassScannerModal
+      <Modal
         open={Boolean(scannerTarget)}
         onClose={() => setScannerTarget(null)}
-        event={scannerTarget?.event}
-        config={scannerTarget?.config}
-        registrations={
-          scannerTarget
-            ? registrations.filter(
+        title={`Control de Acceso en Puerta · ${scannerTarget?.event?.title || ''}`}
+        maxWidth="max-w-3xl"
+      >
+        {scannerTarget && (
+          <div className="space-y-4">
+            {onSavePortalSettings && (
+              <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-emerald-950">
+                      Enlace confidencial para voluntarios sin cuenta (Manifiesto)
+                    </div>
+                    <p className="text-[11px] text-emerald-900/80">
+                      Búsqueda manual segura por nombre o folio sin exponer correos ni fotos hasta escanear.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={publishingAccessManifestId === scannerTarget.event.id}
+                      onClick={() =>
+                        handlePublishAccessPassManifest(scannerTarget.event, scannerTarget.config, {
+                          regenerate: false,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-extrabold px-3 py-1.5 text-[11px]"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${
+                          publishingAccessManifestId === scannerTarget.event.id ? 'animate-spin' : ''
+                        }`}
+                      />
+                      <span>
+                        {portalSettings?.accessPassManifestTokens?.[scannerTarget.event.id]
+                          ? 'Actualizar lista'
+                          : 'Generar enlace secreto'}
+                      </span>
+                    </button>
+                    {portalSettings?.accessPassManifestTokens?.[scannerTarget.event.id] && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = buildManifestGateLink(
+                              portalSettings.accessPassManifestTokens[scannerTarget.event.id]
+                            );
+                            navigator.clipboard?.writeText(url);
+                            onToast?.('Enlace secreto de puerta copiado');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold px-2.5 py-1.5 text-[11px]"
+                        >
+                          <span>Copiar</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={publishingAccessManifestId === scannerTarget.event.id}
+                          onClick={() =>
+                            handlePublishAccessPassManifest(
+                              scannerTarget.event,
+                              scannerTarget.config,
+                              { regenerate: true }
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold px-2.5 py-1.5 text-[11px]"
+                        >
+                          <span>Regenerar</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {portalSettings?.accessPassManifestTokens?.[scannerTarget.event.id] && (
+                  <div className="rounded-xl bg-white border border-emerald-200 px-3 py-1.5 text-[11px] font-mono text-emerald-900 truncate">
+                    {buildManifestGateLink(
+                      portalSettings.accessPassManifestTokens[scannerTarget.event.id]
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <AccessPassScannerModal
+              embedded
+              open
+              event={scannerTarget.event}
+              config={scannerTarget.config}
+              registrations={registrations.filter(
                 (r) =>
                   r.eventId === scannerTarget.event.id ||
                   (scannerTarget.event.linkedQuickEventId &&
                     r.eventId === scannerTarget.event.linkedQuickEventId)
-              )
-            : []
-        }
-        onRegistrationUpdated={(updated) => {
-          setRegistrations((prev) =>
-            prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
-          );
-        }}
-        onToast={onToast}
-      />
+              )}
+              onRegistrationUpdated={(updated) => {
+                setRegistrations((prev) =>
+                  prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
+                );
+              }}
+              onToast={onToast}
+            />
+          </div>
+        )}
+      </Modal>
         </>
       )}
     </div>

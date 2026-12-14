@@ -22,6 +22,8 @@ export function AccessPassScannerModal({
   event,
   config,
   registrations = [],
+  disableListFetch = false,
+  onLookupById,
   onRegistrationUpdated,
   onToast,
 }) {
@@ -51,7 +53,7 @@ export function AccessPassScannerModal({
   }, [registrations]);
 
   const fetchLatestRegistrations = async () => {
-    if (!event?.id) return liveRegs;
+    if (disableListFetch || !event?.id) return liveRegs;
     try {
       const lists = [await registrationService.listEventRegistrations(event.id)];
       if (event.linkedQuickEventId && event.linkedQuickEventId !== event.id) {
@@ -134,19 +136,30 @@ export function AccessPassScannerModal({
     }
     lastScannedRef.current = { code: normCode, time: now };
 
+    const rawTrimmed = String(rawCode || '').trim();
     let found = liveRegs.find(
       (r) =>
+        r.id === rawTrimmed ||
         normalizeFolio(r.passCode) === normCode ||
         normalizeFolio(r.id) === normCode
     );
 
-    // Si no estaba en memoria (ej. pase recién generado en la fila), consultar Firestore en vivo
-    if (!found) {
+    // Si es lectura directa de QR por ID o entrada mínima de manifiesto, consultar por getDoc
+    if (onLookupById && (!found || found.checkIns === undefined)) {
+      setProcessing(true);
+      const direct = await onLookupById(found?.id || rawTrimmed).catch(() => null);
+      setProcessing(false);
+      if (direct) found = direct;
+    }
+
+    // Solo en sesiones autenticadas del Backstage se puede refrescar la lista
+    if (!found && !disableListFetch) {
       setProcessing(true);
       const freshList = await fetchLatestRegistrations();
       setProcessing(false);
       found = freshList.find(
         (r) =>
+          r.id === rawTrimmed ||
           normalizeFolio(r.passCode) === normCode ||
           normalizeFolio(r.id) === normCode
       );
@@ -491,10 +504,20 @@ export function AccessPassScannerModal({
           <input
             type="text"
             value={searchQuery}
+            disabled={disableListFetch && liveRegs.length === 0}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por nombre del visitante, alumno o folio..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-3.5 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
+            placeholder={
+              disableListFetch && liveRegs.length === 0
+                ? 'Solicita a Pastoral el enlace confidencial (/puerta/<token>) para búsqueda manual...'
+                : 'Buscar por nombre del visitante, alumno o folio...'
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white disabled:opacity-70 px-3.5 py-2 text-xs font-semibold focus:outline-none focus:border-pastoral"
           />
+          {disableListFetch && liveRegs.length === 0 && (
+            <p className="text-[11px] text-amber-700 font-semibold">
+              Sin sesión activa o manifiesto, solo opera la lectura por QR / ID directo.
+            </p>
+          )}
           {searchMatches.length > 0 && (
             <div className="space-y-1.5 max-h-44 overflow-y-auto">
               {searchMatches.map((m) => (

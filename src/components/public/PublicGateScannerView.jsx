@@ -9,6 +9,7 @@ export function PublicGateScannerView({
   config,
   syncing = false,
   initialUnlocked = false,
+  isLoggedInStaff = false,
   onChangeEvent = null,
 }) {
   const [pinInput, setPinInput] = useState('');
@@ -23,7 +24,7 @@ export function PublicGateScannerView({
   );
 
   const loadRegs = async () => {
-    if (!event?.id) return;
+    if (!isLoggedInStaff || !event?.id) return;
     setLoadingRegs(true);
     try {
       const list = await registrationService.listEventRegistrations(event.id);
@@ -36,11 +37,11 @@ export function PublicGateScannerView({
   };
 
   useEffect(() => {
-    if (unlocked && event?.id) {
+    if (unlocked && isLoggedInStaff && event?.id) {
       loadRegs();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unlocked, event?.id]);
+  }, [unlocked, isLoggedInStaff, event?.id]);
 
   if (syncing && !gateEnabled) {
     return (
@@ -212,10 +213,15 @@ export function PublicGateScannerView({
             event={event}
             config={config}
             registrations={registrations}
+            disableListFetch={!isLoggedInStaff}
+            onLookupById={(id) => registrationService.getRegistrationById(id)}
             onRegistrationUpdated={(updated) => {
-              setRegistrations((prev) =>
-                prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
-              );
+              setRegistrations((prev) => {
+                const exists = prev.some((r) => r.id === updated.id);
+                return exists
+                  ? prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r))
+                  : [updated, ...prev];
+              });
             }}
           />
         </div>

@@ -46,6 +46,10 @@ import {
 } from '../../services/transportPermitService';
 import { buildQrImageUrl } from '../../services/evaluationService';
 import { automationService } from '../../services/automationService';
+import {
+  gateManifestService,
+  buildManifestGateLink,
+} from '../../services/gateManifestService';
 
 function normalizeFolio(val = '') {
   return String(val || '')
@@ -108,6 +112,7 @@ export function TransportPermitsPanel({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanInput, setScanInput] = useState('');
   const [scanResult, setScanResult] = useState(null);
+  const [publishingManifest, setPublishingManifest] = useState(false);
   const scanInputRef = useRef(null);
 
   const permitUrl = useMemo(() => buildTransportPermitLink(settings.id), [settings.id]);
@@ -476,6 +481,43 @@ export function TransportPermitsPanel({
     );
     return { pendingStep, allNotInState };
   };
+
+  const handlePublishGateManifest = async ({ regenerate = false } = {}) => {
+    setPublishingManifest(true);
+    try {
+      const eligible = campaignPermits.filter((p) => p.approvalStatus !== 'rejected');
+      const res = await gateManifestService.publishManifest({
+        existingToken: settings.gateManifestToken || '',
+        forceNewToken: regenerate,
+        kind: 'permit',
+        scopeId: settings.id,
+        eventTitle: settings.eventTitle,
+        scanOrder: settings.scanOrder || 'entry_exit',
+        askTransportOption: settings.askTransportOption === true,
+        entries: eligible,
+      });
+      persistCampaign({ ...settings, gateManifestToken: res.token });
+      const url = buildManifestGateLink(res.token);
+      navigator.clipboard?.writeText(url).catch(() => {});
+      onToast?.(
+        res.chunkCount > 1
+          ? `Manifiesto dividido en ${res.chunkCount} bloques (${res.totalEntries} permisos) y enlace copiado.`
+          : regenerate
+            ? `Nuevo enlace secreto de puerta generado y copiado (${res.totalEntries} permisos). El anterior fue invalidado.`
+            : `Lista de puerta actualizada (${res.totalEntries} permisos) y enlace copiado.`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Error publicando manifiesto de puerta:', err);
+      onToast?.('No se pudo publicar el enlace secreto de puerta.', 'error');
+    } finally {
+      setPublishingManifest(false);
+    }
+  };
+
+  const gateManifestUrl = settings.gateManifestToken
+    ? buildManifestGateLink(settings.gateManifestToken)
+    : '';
 
   const openBulkMovementModal = (direction) => {
     const { pendingStep, allNotInState } = getBulkCandidates(direction);
@@ -1683,6 +1725,63 @@ export function TransportPermitsPanel({
                 <Copy className="h-3 w-3" />
                 <span>Copiar enlace Puerta</span>
               </button>
+            </div>
+          )}
+
+          {onSavePortalSettings && (
+            <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-black text-emerald-950">
+                    Enlace confidencial para voluntarios sin cuenta (Manifiesto)
+                  </div>
+                  <p className="text-[11px] text-emerald-900/80">
+                    Permite buscar por nombre o folio en puerta sin exponer correos, teléfonos ni datos médicos.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={publishingManifest}
+                    onClick={() => handlePublishGateManifest({ regenerate: false })}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-extrabold px-3 py-1.5 text-[11px]"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${publishingManifest ? 'animate-spin' : ''}`} />
+                    <span>
+                      {gateManifestUrl ? 'Actualizar lista' : 'Generar enlace secreto'}
+                    </span>
+                  </button>
+                  {gateManifestUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(gateManifestUrl);
+                          onToast?.('Enlace secreto de puerta copiado');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl bg-white border border-emerald-300 text-emerald-900 font-bold px-2.5 py-1.5 text-[11px]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>Copiar</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={publishingManifest}
+                        onClick={() => handlePublishGateManifest({ regenerate: true })}
+                        className="inline-flex items-center gap-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold px-2.5 py-1.5 text-[11px]"
+                        title="Invalida el enlace anterior y crea uno nuevo"
+                      >
+                        <span>Regenerar enlace</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {gateManifestUrl && (
+                <div className="rounded-xl bg-white border border-emerald-200 px-3 py-1.5 text-[11px] font-mono text-emerald-900 truncate">
+                  {gateManifestUrl}
+                </div>
+              )}
             </div>
           )}
 

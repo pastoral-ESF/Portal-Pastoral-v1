@@ -82,6 +82,28 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // Colecciones separadas de estado del portal (evita el límite de 1 MB en state_v1)
+    match /portalCartas/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+    match /portalQuickEvents/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+    match /portalTasks/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+    match /portalNotices/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+    match /portalMjsResources/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
     // Buzón público de acompañamiento: se puede enviar sin sesión, solo el equipo lo lee
     match /publicInbox/{msgId} {
       allow create: if smallDoc();

@@ -3,7 +3,6 @@
 import { DEFAULT_PEPSAL_DOC } from '../constants/pepsalCatalog';
 import { MJS_GROUPS, SACRAMENTS_WIKI, MULTIMEDIA_CONTENT } from './staticContent';
 import { WHATSAPP_CONFIG, DON_BOSCO_CONTEST_URL } from '../constants/config';
-import { NOTION_CALENDAR_2026_2027 } from './notionCalendar2026';
 import { DEFAULT_EVALUATION_TEMPLATES } from './evaluationTemplates';
 
 export const SEED_DATA = {
@@ -24,7 +23,7 @@ export const SEED_DATA = {
   multimedia: MULTIMEDIA_CONTENT,
 
   cartasDescriptivas: [],
-  quickEvents: NOTION_CALENDAR_2026_2027,
+  quickEvents: [],
   notices: [],
   mjsResources: [],
   accompanimentMessages: [],

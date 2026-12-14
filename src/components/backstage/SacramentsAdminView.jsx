@@ -24,7 +24,6 @@ import {
   SACRAMENT_TYPES,
   CONFIRMATION_PLANTELES,
   FIRST_COMMUNION_PLANTELES,
-  SPONSOR_MARITAL_OPTIONS,
   getPlantelesForSacrament,
   getDefaultGroupsForSacrament,
   getFullStudentName,
@@ -41,6 +40,12 @@ import {
   INITIAL_KENNEDY_CONFIRMATIONS,
 } from '../../services/sacramentsAdminService';
 import { openConfirmationPaymentSlipsPrintWindow } from './PrintableConfirmationSlip';
+import {
+  printBySalonList,
+  printMissingSacramentsReport,
+} from '../../utils/sacramentsPrintHelpers';
+import { SacramentSlipsModal } from './SacramentSlipsModal';
+import { SacramentRecordModal, getPlantelButtonStyles } from './SacramentRecordModal';
 
 const EMPTY_FORM = {
   id: null,
@@ -62,164 +67,6 @@ const EMPTY_FORM = {
   paid: false,
   notes: '',
 };
-
-function escapeHtml(str = '') {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function openPrintableWindow(title, htmlBody) {
-  const win = window.open('', '_blank', 'width=980,height=760');
-  if (!win) return false;
-  win.document.open();
-  win.document.write(`<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      color: #0f172a;
-      margin: 0;
-      padding: 24px;
-      background: #fff;
-    }
-    .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      border-bottom: 2px solid #1A235A;
-      padding-bottom: 10px;
-      margin-bottom: 18px;
-    }
-    .header h1 {
-      margin: 0;
-      font-size: 18px;
-      color: #1A235A;
-    }
-    .header p {
-      margin: 3px 0 0;
-      font-size: 11px;
-      color: #475569;
-    }
-    .meta {
-      text-align: right;
-      font-size: 11px;
-      color: #475569;
-    }
-    .group-block {
-      margin-bottom: 22px;
-      page-break-inside: avoid;
-    }
-    .group-title {
-      background: #1A235A;
-      color: #fff;
-      padding: 6px 10px;
-      font-size: 13px;
-      font-weight: 700;
-      border-radius: 6px 6px 0 0;
-      display: flex;
-      justify-content: space-between;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 11px;
-    }
-    th, td {
-      border: 1px solid #cbd5e1;
-      padding: 6px 8px;
-      text-align: left;
-      vertical-align: top;
-    }
-    th {
-      background: #f1f5f9;
-      color: #1e293b;
-      font-weight: 700;
-      font-size: 10px;
-      text-transform: uppercase;
-    }
-    tr:nth-child(even) td { background: #f8fafc; }
-    .badge {
-      display: inline-block;
-      padding: 2px 6px;
-      border-radius: 999px;
-      font-size: 10px;
-      font-weight: 700;
-    }
-    .b-ok { background: #dcfce7; color: #166534; }
-    .b-pay { background: #fef3c7; color: #92400e; }
-    .b-miss { background: #ffe4e6; color: #9f1239; }
-    .footer {
-      margin-top: 24px;
-      border-top: 1px solid #e2e8f0;
-      padding-top: 8px;
-      font-size: 10px;
-      color: #64748b;
-      display: flex;
-      justify-content: space-between;
-    }
-    @media print {
-      body { padding: 10mm; }
-      .no-print { display: none !important; }
-    }
-  </style>
-</head>
-<body>
-  <div class="no-print" style="margin-bottom:14px;text-align:right;">
-    <button onclick="window.print()" style="background:#1A235A;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;">
-      Imprimir / Guardar PDF
-    </button>
-  </div>
-  ${htmlBody}
-  <div class="footer">
-    <span>Departamento de Pastoral · ESFER Salesianos</span>
-    <span>Generado: ${new Date().toLocaleDateString('es-MX', { day: '2-digit', month: 'long', year: 'numeric' })}</span>
-  </div>
-</body>
-</html>`);
-  win.document.close();
-  return true;
-}
-
-function getPlantelButtonStyles(plantel, isActive) {
-  if (plantel === 'Kennedy') {
-    return isActive
-      ? {
-          card: 'bg-indigo-600 border-indigo-600 text-white shadow-md',
-          sub: 'text-white/85',
-        }
-      : {
-          card: 'bg-indigo-50/50 border-indigo-200/80 text-indigo-950 hover:border-indigo-400 hover:bg-indigo-50',
-          sub: 'text-indigo-700/80',
-        };
-  }
-  if (plantel === 'Glandorff') {
-    return isActive
-      ? {
-          card: 'bg-amber-600 border-amber-600 text-white shadow-md',
-          sub: 'text-white/85',
-        }
-      : {
-          card: 'bg-amber-50/60 border-amber-200/90 text-amber-950 hover:border-amber-400 hover:bg-amber-50',
-          sub: 'text-amber-800/80',
-        };
-  }
-  return isActive
-    ? {
-        card: 'bg-teal-600 border-teal-600 text-white shadow-md',
-        sub: 'text-white/85',
-      }
-    : {
-        card: 'bg-teal-50/50 border-teal-200/80 text-teal-950 hover:border-teal-400 hover:bg-teal-50',
-        sub: 'text-teal-700/80',
-      };
-}
 
 function getPlantelBadgeCls(plantel) {
   if (plantel === 'Cordilleras') return 'bg-teal-50 border-teal-200 text-teal-800';
@@ -615,73 +462,15 @@ export function SacramentsAdminView({
       onToast?.('No hay registros para imprimir con los filtros actuales.', 'info');
       return;
     }
-
-    const grouped = new Map();
-    filteredRecords.forEach((r) => {
-      const key = `${r.plantel || activePlanteles[0]} · ${r.gradeGroup || 'Sin grupo'}`;
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(r);
+    const opened = printBySalonList({
+      filteredRecords,
+      activePlanteles,
+      sacramentTitle,
+      childSingular,
+      childCap,
+      isFirstCommunion,
+      plantelFilter,
     });
-
-    const blocksHtml = Array.from(grouped.entries())
-      .map(([groupLabel, list]) => {
-        const rowsHtml = list
-          .map((rec, idx) => {
-            const ev = evaluateConfirmationStatus(rec);
-            const badgeClass =
-              ev.status === 'ready' ? 'b-ok' : ev.status === 'pending_payment' ? 'b-pay' : 'b-miss';
-            const missingNote =
-              ev.missingDocs.length > 0
-                ? `<div style="font-size:9px;color:#9f1239;margin-top:2px;">Falta: ${escapeHtml(ev.missingDocs.join(', '))}</div>`
-                : '';
-            return `<tr>
-              <td style="text-align:center;width:30px;">${idx + 1}</td>
-              <td><strong>${escapeHtml(getFullStudentName(rec))}</strong></td>
-              <td>${escapeHtml(rec.sponsorName || '—')}<div style="font-size:9px;color:#64748b;">${escapeHtml(rec.sponsorMaritalStatus || '')}</div></td>
-              <td>${escapeHtml(rec.parentName || '—')}</td>
-              <td style="white-space:nowrap;">${escapeHtml(rec.contactPhone || '—')}</td>
-              <td><span class="badge ${badgeClass}">${escapeHtml(ev.shortLabel)}</span>${missingNote}</td>
-            </tr>`;
-          })
-          .join('');
-
-        return `<div class="group-block">
-          <div class="group-title">
-            <span>${escapeHtml(sacramentTitle)} · ${escapeHtml(groupLabel)}</span>
-            <span>${list.length} ${list.length === 1 ? childSingular : isFirstCommunion ? 'niños' : 'alumnos'}</span>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>No.</th>
-                <th>${escapeHtml(childCap)}</th>
-                <th>Padrino / Madrina</th>
-                <th>Papá / Mamá</th>
-                <th>Teléfono</th>
-                <th>Estatus</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>`;
-      })
-      .join('');
-
-    const htmlBody = `
-      <div class="header">
-        <div>
-          <h1>Listas por Salón · ${escapeHtml(sacramentTitle)}</h1>
-          <p>Departamento de Pastoral · ESFER Salesianos</p>
-        </div>
-        <div class="meta">
-          <div><strong>Plantel:</strong> ${escapeHtml(plantelFilter)}</div>
-          <div><strong>Total listado:</strong> ${filteredRecords.length}</div>
-        </div>
-      </div>
-      ${blocksHtml}
-    `;
-
-    const opened = openPrintableWindow(`Listas por Salón - ${sacramentTitle}`, htmlBody);
     if (!opened) {
       onToast?.('Permite las ventanas emergentes para generar el PDF.', 'error');
     }
@@ -695,64 +484,13 @@ export function SacramentsAdminView({
       onToast?.('¡Excelente! Todos los registros filtrados están completos y pagados.', 'success');
       return;
     }
-
-    const rowsHtml = pendingList
-      .map((rec, idx) => {
-        const ev = evaluateConfirmationStatus(rec);
-        const pendingItems = [...ev.missingDocs];
-        if (!rec.paid) {
-          if (isFirstCommunion) {
-            pendingItems.push('Confirmar pago');
-          } else {
-            pendingItems.push(
-              rec.paymentSlipDelivered ? 'Confirmar pago (papeleta entregada)' : 'Papeleta y pago'
-            );
-          }
-        }
-        if (ev.warnings.length > 0) {
-          ev.warnings.forEach((w) => pendingItems.push(`Dato faltante: ${w}`));
-        }
-
-        return `<tr>
-          <td style="text-align:center;width:30px;">${idx + 1}</td>
-          <td><strong>${escapeHtml(getFullStudentName(rec))}</strong><div style="font-size:9px;color:#64748b;">${escapeHtml(rec.plantel)} · ${escapeHtml(rec.gradeGroup)}</div></td>
-          <td>${escapeHtml(rec.parentName || '—')}</td>
-          <td style="white-space:nowrap;">${escapeHtml(rec.contactPhone || 'Sin teléfono')}</td>
-          <td style="color:#9f1239;font-weight:600;">${escapeHtml(pendingItems.join(' · '))}</td>
-        </tr>`;
-      })
-      .join('');
-
-    const htmlBody = `
-      <div class="header">
-        <div>
-          <h1>Reporte de Faltantes · ${escapeHtml(sacramentTitle)}</h1>
-          <p>${
-            isFirstCommunion
-              ? 'Documentos pendientes y pagos por confirmar'
-              : 'Documentos pendientes, papeletas y pagos por confirmar'
-          }</p>
-        </div>
-        <div class="meta">
-          <div><strong>Plantel:</strong> ${escapeHtml(plantelFilter)}</div>
-          <div><strong>Pendientes:</strong> ${pendingList.length}</div>
-        </div>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>No.</th>
-            <th>${escapeHtml(childCap)} / Grupo</th>
-            <th>Papá / Mamá</th>
-            <th>Teléfono</th>
-            <th>Pendientes</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    `;
-
-    const opened = openPrintableWindow(`Reporte de Faltantes - ${sacramentTitle}`, htmlBody);
+    const opened = printMissingSacramentsReport({
+      pendingList,
+      sacramentTitle,
+      childCap,
+      isFirstCommunion,
+      plantelFilter,
+    });
     if (!opened) {
       onToast?.('Permite las ventanas emergentes para generar el PDF.', 'error');
     }
@@ -1461,509 +1199,31 @@ export function SacramentsAdminView({
         )}
       </div>
 
-      {/* Modal Imprimir Papeletas en Bloque (solo Confirmaciones) */}
-      {batchSlipOpen && !isFirstCommunion && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Receipt className="h-5 w-5 text-sky-700" />
-                <div>
-                  <h2 className="text-base font-extrabold text-slate-900">
-                    Imprimir Papeletas en Bloque
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Sacramento de la Confirmación 2027 · $400.00 en efectivo
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBatchSlipOpen(false)}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <SacramentSlipsModal
+        open={batchSlipOpen && !isFirstCommunion}
+        onClose={() => setBatchSlipOpen(false)}
+        batchSlipScope={batchSlipScope}
+        setBatchSlipScope={setBatchSlipScope}
+        batchSlipLayout={batchSlipLayout}
+        setBatchSlipLayout={setBatchSlipLayout}
+        batchMarkDelivered={batchMarkDelivered}
+        setBatchMarkDelivered={setBatchMarkDelivered}
+        batchMarking={batchMarking}
+        batchSlipCandidates={batchSlipCandidates}
+        plantelFilter={plantelFilter}
+        groupFilter={groupFilter}
+        onConfirm={handleConfirmBatchSlips}
+      />
 
-            <div className="p-5 space-y-4">
-              <div className="space-y-2">
-                <label className="block text-xs font-black uppercase tracking-wider text-slate-600">
-                  1. ¿De quiénes quieres generar la papeleta?
-                </label>
-                {[
-                  {
-                    id: 'unpaid_no_slip',
-                    title: 'Falta pago y aún sin papeleta entregada',
-                    sub: 'Recomendado para no repetir papeletas ya entregadas',
-                    count: batchSlipCandidates.unpaid_no_slip.length,
-                  },
-                  {
-                    id: 'docs_ok_unpaid',
-                    title: 'Papeles completos · Falta pago (amarillos)',
-                    sub: 'Solo alumnos que ya entregaron toda su documentación',
-                    count: batchSlipCandidates.docs_ok_unpaid.length,
-                  },
-                  {
-                    id: 'all_unpaid',
-                    title: 'Todos los que faltan de pagar',
-                    sub: 'Incluye alumnos con papeleta entregada que aún no pagan',
-                    count: batchSlipCandidates.all_unpaid.length,
-                  },
-                  {
-                    id: 'all_filtered',
-                    title: 'Todos los alumnos mostrados en el filtro actual',
-                    sub: `Plantel: ${plantelFilter} · Grupo: ${groupFilter}`,
-                    count: batchSlipCandidates.all_filtered.length,
-                  },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setBatchSlipScope(opt.id)}
-                    className={`w-full flex items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-2.5 text-left transition-all cursor-pointer ${
-                      batchSlipScope === opt.id
-                        ? 'border-sky-600 bg-sky-50/70'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <div>
-                      <p className="text-xs font-extrabold text-slate-900">{opt.title}</p>
-                      <p className="text-[11px] text-slate-500">{opt.sub}</p>
-                    </div>
-                    <span
-                      className={`rounded-xl px-2.5 py-1 text-xs font-black shrink-0 ${
-                        batchSlipScope === opt.id
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {opt.count}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <label className="block text-xs font-black uppercase tracking-wider text-slate-600">
-                  2. Formato de impresión (hoja carta)
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBatchSlipLayout('duplicate_per_page')}
-                    className={`rounded-2xl border-2 p-3 text-left transition-all cursor-pointer ${
-                      batchSlipLayout === 'duplicate_per_page'
-                        ? 'border-indigo-600 bg-indigo-50/70'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <p className="text-xs font-extrabold text-slate-900">
-                      2 copias por alumno
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Copia Familia + Copia Pastoral en cada hoja (1 hoja por alumno)
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchSlipLayout('two_students_per_page')}
-                    className={`rounded-2xl border-2 p-3 text-left transition-all cursor-pointer ${
-                      batchSlipLayout === 'two_students_per_page'
-                        ? 'border-indigo-600 bg-indigo-50/70'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <p className="text-xs font-extrabold text-slate-900">
-                      2 alumnos por hoja
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Dos alumnos distintos por hoja carta (ahorro de papel)
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              <label className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={batchMarkDelivered}
-                  onChange={(e) => setBatchMarkDelivered(e.target.checked)}
-                  className="mt-0.5 rounded text-sky-600"
-                />
-                <span className="text-xs text-slate-700">
-                  <strong className="text-slate-900">
-                    Marcar automáticamente como &quot;Papeleta entregada&quot;
-                  </strong>{' '}
-                  al generar este bloque.
-                </span>
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setBatchSlipOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={batchMarking || (batchSlipCandidates[batchSlipScope] || []).length === 0}
-                  onClick={handleConfirmBatchSlips}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A235A] hover:bg-[#2B3890] px-5 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-50 cursor-pointer"
-                >
-                  <Printer className="h-4 w-4" />
-                  {batchMarking
-                    ? 'Generando...'
-                    : `Generar ${(batchSlipCandidates[batchSlipScope] || []).length} papeleta${
-                        (batchSlipCandidates[batchSlipScope] || []).length === 1 ? '' : 's'
-                      } (PDF)`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Crear / Editar Expediente */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-100 px-5 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-indigo-700" />
-                <h2 className="text-base font-extrabold text-slate-900">
-                  {formState.id
-                    ? `Editar expediente · ${modalIsFirstCommunion ? 'Primera Comunión' : 'Confirmación'}`
-                    : modalIsFirstCommunion
-                    ? 'Nuevo niño(a) · Primeras Comuniones'
-                    : 'Nuevo alumno · Confirmaciones'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveForm} className="p-5 space-y-5">
-              {/* 1. Datos del niño / alumno */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-black uppercase tracking-wider text-indigo-800">
-                  1. Datos del {modalIsFirstCommunion ? 'niño(a)' : 'alumno'}
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre(s) del {modalIsFirstCommunion ? 'niño(a)' : 'alumno'} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.firstName}
-                      onChange={(e) => setFormState((s) => ({ ...s, firstName: e.target.value }))}
-                      placeholder="Ej. María José"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Apellidos *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formState.lastName}
-                      onChange={(e) => setFormState((s) => ({ ...s, lastName: e.target.value }))}
-                      placeholder="Ej. Pizarro Tarín"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Plantel</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {modalPlanteles.map((p) => {
-                        const selected = formState.plantel === p;
-                        const locked = Boolean(restrictedPlantel && restrictedPlantel !== p);
-                        const styles = getPlantelButtonStyles(p, selected);
-                        return (
-                          <button
-                            key={p}
-                            type="button"
-                            disabled={locked}
-                            onClick={() => setFormState((s) => ({ ...s, plantel: p }))}
-                            className={`rounded-xl border-2 px-3 py-2 text-xs font-extrabold transition-all disabled:opacity-40 cursor-pointer ${
-                              selected
-                                ? styles.card
-                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
-                            }`}
-                          >
-                            Plantel {p}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Grupo {modalIsFirstCommunion ? '(o Extemporáneo / Otro)' : ''}
-                    </label>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {modalGroups.map((g) => (
-                        <button
-                          key={g}
-                          type="button"
-                          onClick={() => setFormState((s) => ({ ...s, gradeGroup: g }))}
-                          className={`rounded-lg px-2.5 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
-                            formState.gradeGroup === g
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {g}
-                        </button>
-                      ))}
-                      <input
-                        type="text"
-                        value={formState.gradeGroup}
-                        onChange={(e) => setFormState((s) => ({ ...s, gradeGroup: e.target.value }))}
-                        placeholder={modalIsFirstCommunion ? 'Otro (ej. 4°A)' : 'Otro'}
-                        className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-1">
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(formState.hasBaptism)}
-                      onChange={(e) => setFormState((s) => ({ ...s, hasBaptism: e.target.checked }))}
-                      className="rounded text-indigo-600"
-                    />
-                    Entregó Acta de Bautismo
-                  </label>
-                  {!modalIsFirstCommunion && (
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(formState.hasFirstCommunion)}
-                        onChange={(e) =>
-                          setFormState((s) => ({ ...s, hasFirstCommunion: e.target.checked }))
-                        }
-                        className="rounded text-indigo-600"
-                      />
-                      Entregó Boleta de Primera Comunión
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              {/* 2. Familia */}
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-indigo-800">
-                  2. Papá / Mamá y contacto
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre de Papá o Mamá
-                    </label>
-                    <input
-                      type="text"
-                      value={formState.parentName}
-                      onChange={(e) => setFormState((s) => ({ ...s, parentName: e.target.value }))}
-                      placeholder="Nombre completo"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Teléfono de contacto (10 dígitos)
-                    </label>
-                    <input
-                      type="tel"
-                      value={formState.contactPhone}
-                      onChange={(e) =>
-                        setFormState((s) => ({
-                          ...s,
-                          contactPhone: cleanPhoneDigits(e.target.value),
-                        }))
-                      }
-                      placeholder="6141234567"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Padrino / Madrina */}
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-indigo-800">
-                  3. Padrino o Madrina
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Nombre completo del Padrino / Madrina
-                    </label>
-                    <input
-                      type="text"
-                      value={formState.sponsorName}
-                      onChange={(e) => setFormState((s) => ({ ...s, sponsorName: e.target.value }))}
-                      placeholder="Nombre y apellidos"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Estado civil
-                    </label>
-                    <select
-                      value={formState.sponsorMaritalStatus}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setFormState((s) => ({
-                          ...s,
-                          sponsorMaritalStatus: val,
-                          hasSponsorMarriage: val === 'Casado/a' ? s.hasSponsorMarriage : false,
-                        }));
-                      }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none"
-                    >
-                      {SPONSOR_MARITAL_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-3">
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(formState.hasSponsorConfirmation)}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, hasSponsorConfirmation: e.target.checked }))
-                      }
-                      className="rounded text-indigo-600"
-                    />
-                    Entregó Boleta de Confirmación
-                  </label>
-
-                  {formState.sponsorMaritalStatus === 'Casado/a' ? (
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-bold text-indigo-900 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(formState.hasSponsorMarriage)}
-                        onChange={(e) =>
-                          setFormState((s) => ({ ...s, hasSponsorMarriage: e.target.checked }))
-                        }
-                        className="rounded text-indigo-600"
-                      />
-                      Entregó Acta de Matrimonio (requerida por ser casado/a)
-                    </label>
-                  ) : (
-                    <span className="inline-flex items-center rounded-xl border border-dashed border-slate-200 px-3 py-2 text-xs text-slate-400">
-                      Acta de Matrimonio: No aplica para soltero/a
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* 4. Pago */}
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <h3 className="text-xs font-black uppercase tracking-wider text-indigo-800">
-                  {modalIsFirstCommunion ? '4. Confirmación de Pago' : '4. Papeleta y Pago'}
-                </h3>
-                <div className="flex flex-wrap gap-3">
-                  {!modalIsFirstCommunion && (
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(formState.paymentSlipDelivered)}
-                        onChange={(e) =>
-                          setFormState((s) => ({ ...s, paymentSlipDelivered: e.target.checked }))
-                        }
-                        className="rounded text-sky-600"
-                      />
-                      Papeleta de pago entregada
-                    </label>
-                  )}
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(formState.paid)}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setFormState((s) => ({
-                          ...s,
-                          paid: checked,
-                          paymentSlipDelivered: modalIsFirstCommunion
-                            ? false
-                            : checked
-                            ? true
-                            : s.paymentSlipDelivered,
-                        }));
-                      }}
-                      className="rounded text-emerald-600"
-                    />
-                    Pago confirmado
-                  </label>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Notas / Observaciones (opcional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={formState.notes}
-                    onChange={(e) => setFormState((s) => ({ ...s, notes: e.target.value }))}
-                    placeholder="Ej. Traerá acta original la próxima semana, extemporáneo de 4°B, etc."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Botones */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1A235A] hover:bg-[#2B3890] px-5 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 cursor-pointer"
-                >
-                  <Check className="h-4 w-4" />
-                  {saving
-                    ? 'Guardando...'
-                    : formState.id
-                    ? 'Guardar cambios'
-                    : modalIsFirstCommunion
-                    ? 'Registrar niño(a)'
-                    : 'Registrar alumno'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <SacramentRecordModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        formState={formState}
+        setFormState={setFormState}
+        restrictedPlantel={restrictedPlantel}
+        saving={saving}
+        onSubmit={handleSaveForm}
+      />
     </div>
   );
 }

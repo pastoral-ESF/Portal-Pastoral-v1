@@ -14,6 +14,10 @@ import {
   DEFAULT_EVALUATION_TEMPLATES,
   EVALUATION_TEMPLATES_VERSION,
 } from '../data/evaluationTemplates';
+import {
+  portalCollectionsService,
+  SHARDED_COLLECTION_MAP,
+} from './portalCollectionsService';
 
 const STORAGE_KEY = 'portal_pastoral_esfer_db_v1';
 const FIRESTORE_DOC_PATH = ['portal_pastoral', 'state_v1'];
@@ -94,6 +98,7 @@ function readDb() {
 }
 
 function writeDb(db) {
+  const prevDb = memoryDb;
   const normalized = normalizeDb(db);
   // Limpia cualquier campo `undefined` porque Firestore los rechaza en setDoc
   const safePayload = JSON.parse(JSON.stringify(normalized));
@@ -108,11 +113,34 @@ function writeDb(db) {
   // Sincronización automática en la nube cuando Firebase está configurado
   if (isFirebaseConfigured && firestoreDb) {
     const ref = doc(firestoreDb, ...FIRESTORE_DOC_PATH);
-    setDoc(ref, { ...safePayload, _syncedAt: new Date().toISOString() }, { merge: true }).catch(
-      (err) => {
-        console.warn('No se pudo sincronizar con Firestore (se mantiene en local):', err);
-      }
-    );
+    const isSharded = Boolean(safePayload.portalSettings?.shardedCollectionsReady);
+    if (isSharded) {
+      Object.keys(SHARDED_COLLECTION_MAP).forEach((key) => {
+        portalCollectionsService
+          .syncCollectionDelta(key, prevDb?.[key] || [], safePayload[key] || [])
+          .catch((err) => {
+            console.warn(`No se pudo sincronizar colección ${key}:`, err);
+          });
+      });
+      const slimPayload = {
+        ...safePayload,
+        cartasDescriptivas: [],
+        quickEvents: [],
+        tasks: [],
+        notices: [],
+        mjsResources: [],
+        _syncedAt: new Date().toISOString(),
+      };
+      setDoc(ref, slimPayload, { merge: true }).catch((err) => {
+        console.warn('No se pudo sincronizar state_v1 aligerado:', err);
+      });
+    } else {
+      setDoc(ref, { ...safePayload, _syncedAt: new Date().toISOString() }, { merge: true }).catch(
+        (err) => {
+          console.warn('No se pudo sincronizar con Firestore (se mantiene en local):', err);
+        }
+      );
+    }
   }
 
   return safePayload;
@@ -133,19 +161,61 @@ export const storageService = {
     }
     const ref = doc(firestoreDb, ...FIRESTORE_DOC_PATH);
     let active = true;
+    let shardedUnsub = null;
+    let shardedStarted = false;
+    const shardedCache = {};
+    let latestStateV1Raw = null;
 
-    const processSnapshot = (snap, forceServer = false) => {
-      if (!active || !snap.exists()) return;
-      const rawRemote = snap.data();
-      const needsTemplateMigration =
-        (rawRemote?.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION;
-      const remote = normalizeDb(rawRemote);
+    const mergeAndEmit = (rawRemote, fromCache) => {
+      if (!active || !rawRemote) return;
+      const mergedInput = { ...rawRemote };
+      if (rawRemote?.portalSettings?.shardedCollectionsReady) {
+        Object.keys(SHARDED_COLLECTION_MAP).forEach((key) => {
+          if (Array.isArray(shardedCache[key])) {
+            mergedInput[key] = shardedCache[key];
+          } else if (Array.isArray(memoryDb?.[key]) && memoryDb[key].length > 0) {
+            mergedInput[key] = memoryDb[key];
+          }
+        });
+      }
+      const remote = normalizeDb(mergedInput);
       memoryDb = remote;
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
       } catch {
         // ignore
       }
+      onData(remote, { fromCache });
+    };
+
+    const ensureShardedListeners = () => {
+      if (shardedStarted || !active) return;
+      shardedStarted = true;
+      portalCollectionsService
+        .fetchAllSharded()
+        .then((fetched) => {
+          if (!active || !fetched) return;
+          Object.assign(shardedCache, fetched);
+          if (latestStateV1Raw) mergeAndEmit(latestStateV1Raw, false);
+        })
+        .catch(() => {});
+      shardedUnsub = portalCollectionsService.subscribeSharded((key, list, fromCache) => {
+        if (!active) return;
+        shardedCache[key] = list;
+        if (latestStateV1Raw) mergeAndEmit(latestStateV1Raw, Boolean(fromCache));
+      });
+    };
+
+    const processSnapshot = (snap, forceServer = false) => {
+      if (!active || !snap.exists()) return;
+      const rawRemote = snap.data();
+      latestStateV1Raw = rawRemote;
+      const needsTemplateMigration =
+        (rawRemote?.evaluationTemplatesVersion || 1) < EVALUATION_TEMPLATES_VERSION;
+      if (rawRemote?.portalSettings?.shardedCollectionsReady) {
+        ensureShardedListeners();
+      }
+      const remote = normalizeDb(rawRemote);
       // Si Firestore aún tenía plantillas de una versión anterior y hay usuario autenticado, migrar state_v1
       if (needsTemplateMigration && auth?.currentUser) {
         setDoc(
@@ -160,9 +230,7 @@ export const storageService = {
           console.warn('No se pudo migrar evaluationTemplates en Firestore:', err);
         });
       }
-      onData(remote, {
-        fromCache: forceServer ? false : Boolean(snap.metadata?.fromCache),
-      });
+      mergeAndEmit(rawRemote, forceServer ? false : Boolean(snap.metadata?.fromCache));
     };
 
     // Lectura rápida directa (HTTP) para que en redes móviles, Wi-Fi escolar o visor de WhatsApp
@@ -184,7 +252,20 @@ export const storageService = {
     return () => {
       active = false;
       unsub();
+      if (shardedUnsub) shardedUnsub();
     };
+  },
+
+  async migrateStateToShardedCollections() {
+    const db = readDb();
+    const summary = await portalCollectionsService.migrateLegacyState(db);
+    db.portalSettings = {
+      ...(db.portalSettings || {}),
+      shardedCollectionsReady: true,
+      shardedMigratedAt: new Date().toISOString(),
+    };
+    const nextDb = writeDb(db);
+    return { db: nextDb, summary };
   },
 
   resetDemoData() {

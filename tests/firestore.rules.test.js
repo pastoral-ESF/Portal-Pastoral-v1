@@ -507,4 +507,28 @@ describe('Firestore Security Rules - Portal Pastoral ESFER', () => {
     );
     await assertFails(getDocs(collection(anon, 'eventCounters')));
   });
+
+  it('12. Colecciones separadas (portalCartas/QuickEvents/Tasks/Notices/MjsResources): lectura pública, escritura solo staff con perfil', async () => {
+    const anon = testEnv.unauthenticatedContext().firestore();
+    const noProfile = testEnv
+      .authenticatedContext('uid-unknown', { email: 'intruso@gmail.com' })
+      .firestore();
+    const anim = testEnv
+      .authenticatedContext('uid-anim-existing', { email: 'animador.activo@esfer.test' })
+      .firestore();
+
+    for (const col of [
+      'portalCartas',
+      'portalQuickEvents',
+      'portalTasks',
+      'portalNotices',
+      'portalMjsResources',
+    ]) {
+      await assertSucceeds(getDocs(collection(anon, col)));
+      await assertFails(setDoc(doc(anon, col, 'doc-1'), { title: 'x' }));
+      await assertFails(setDoc(doc(noProfile, col, 'doc-1'), { title: 'x' }));
+      await assertSucceeds(setDoc(doc(anim, col, 'doc-1'), { title: 'OK' }));
+      await assertSucceeds(deleteDoc(doc(anim, col, 'doc-1')));
+    }
+  });
 });

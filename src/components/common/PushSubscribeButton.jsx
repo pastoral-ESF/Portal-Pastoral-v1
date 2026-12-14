@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Bell, BellRing, BellOff } from 'lucide-react';
 import { pushService } from '../../services/pushService';
 
-export function PushSubscribeButton({ currentUser, onToast }) {
+export function PushSubscribeButton({ currentUser, onToast, compact = false }) {
   const [status, setStatus] = useState({ supported: true, permission: 'default', optedIn: false });
   const [busy, setBusy] = useState(false);
 
@@ -58,10 +58,12 @@ export function PushSubscribeButton({ currentUser, onToast }) {
       type="button"
       onClick={handleToggle}
       disabled={busy}
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors shrink-0 ${
+      className={`inline-flex items-center justify-center transition-colors shrink-0 ${
+        compact ? 'h-8 w-8 rounded-full' : 'gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-xs font-bold'
+      } ${
         isSubscribed
           ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-300/40 text-emerald-100'
-          : 'bg-white/15 hover:bg-white/25 text-white'
+          : 'bg-white/15 hover:bg-white/25 border border-white/15 text-white'
       }`}
       title={
         isSubscribed
@@ -76,9 +78,11 @@ export function PushSubscribeButton({ currentUser, onToast }) {
       ) : (
         <Bell className="h-3.5 w-3.5 text-pastoral-gold shrink-0" />
       )}
-      <span className="hidden lg:inline">
-        {busy ? 'Conectando...' : isSubscribed ? 'Push Activo' : 'Activar Push'}
-      </span>
+      {!compact && (
+        <span className="hidden lg:inline">
+          {busy ? 'Conectando...' : isSubscribed ? 'Push Activo' : 'Activar Push'}
+        </span>
+      )}
     </button>
   );
 }

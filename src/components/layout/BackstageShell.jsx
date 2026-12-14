@@ -364,13 +364,13 @@ export function BackstageShell({
 
     return (
       <aside
-        className={`flex h-full rounded-[1.75rem] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.35)] border border-white/25 overflow-hidden transition-[width] duration-300 ease-out backdrop-blur-xl ${
+        className={`flex h-full rounded-[1.75rem] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.42)] border border-white/15 overflow-hidden transition-[width] duration-300 ease-out ${
           isCompact ? 'w-[74px]' : 'w-[292px] xl:w-[308px]'
         }`}
       >
-        {/* PANEL PRINCIPAL TRANSLÚCIDO GLASSMORPHIC (Gradiente ESFER con transparencia) */}
+        {/* PANEL PRINCIPAL OSCURO (Gradiente profundo ESFER) */}
         <div
-          className={`flex-1 min-w-0 flex flex-col bg-gradient-to-b from-[#2B3890]/85 via-[#1A235A]/82 to-[#0D1333]/88 backdrop-blur-xl text-white ${
+          className={`flex-1 min-w-0 flex flex-col bg-gradient-to-b from-[#2B3890] via-[#1A235A] to-[#0D1333] text-white ${
             isCompact ? 'px-2.5 py-3.5 items-center' : 'pl-3.5 pr-3.5 lg:pr-0 py-3.5'
           }`}
         >
@@ -567,7 +567,7 @@ export function BackstageShell({
               </div>
             )}
 
-            {/* Usuario activo + Cerrar sesión */}
+            {/* Usuario activo + Avisos Push + Cerrar sesión */}
             {isCompact ? (
               <div className="flex flex-col items-center gap-2">
                 <div
@@ -577,6 +577,7 @@ export function BackstageShell({
                   {initials}
                   <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
                 </div>
+                <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
                 <button
                   type="button"
                   onClick={onLogout}
@@ -587,29 +588,37 @@ export function BackstageShell({
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-2 rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
-                    {initials}
-                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="relative h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                      {initials}
+                      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
+                    </div>
+                    <div className="leading-tight min-w-0">
+                      <div className="text-xs font-extrabold text-white truncate">
+                        {currentUser?.name || 'Pastoral ESFER'}
+                      </div>
+                      <div className="text-[10px] text-blue-200/75 truncate">
+                        {currentUser?.plantel || 'General'} · {roleLabel.split(' ')[0]}
+                      </div>
+                    </div>
                   </div>
-                  <div className="leading-tight min-w-0">
-                    <div className="text-xs font-extrabold text-white truncate">
-                      {currentUser?.name || 'Pastoral ESFER'}
-                    </div>
-                    <div className="text-[10px] text-blue-200/75 truncate">
-                      {currentUser?.plantel || 'General'} · {roleLabel.split(' ')[0]}
-                    </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      title="Cerrar sesión"
+                      className="h-8 w-8 rounded-full bg-rose-500/20 hover:bg-rose-500/40 border border-rose-300/25 flex items-center justify-center text-rose-100 transition-colors shrink-0"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  title="Cerrar sesión"
-                  className="h-8 w-8 rounded-full bg-rose-500/20 hover:bg-rose-500/40 border border-rose-300/25 flex items-center justify-center text-rose-100 transition-colors shrink-0"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex justify-center">
+                  <InstallPwaButton variant="dark" />
+                </div>
               </div>
             )}
           </div>
@@ -617,7 +626,7 @@ export function BackstageShell({
 
         {/* RIEL BLANCO CONTEXTUAL (solo en modo expandido escritorio, firma visual V11) */}
         {!isCompact && !isMobileDrawer && (
-          <div className="hidden lg:flex w-11 bg-white/95 backdrop-blur-md flex-col items-center justify-between py-4 border-l border-white/40 shrink-0">
+          <div className="hidden lg:flex w-11 bg-white flex-col items-center justify-between py-4 border-l border-slate-100 shrink-0">
             <div className="flex flex-col items-center gap-2.5">
               <div
                 title={activeTabObj.label}
@@ -664,21 +673,11 @@ export function BackstageShell({
   };
 
   return (
-    <div className="min-h-screen relative bg-gradient-to-br from-[#E6ECF8] via-[#EEF2F9] to-[#E9EEF7]">
-      {/* Halos ambientales suaves para resaltar la transparencia de la barra lateral */}
-      <div
-        className="no-print pointer-events-none fixed -top-24 -left-24 h-80 w-80 rounded-full bg-pastoral-cyan/20 blur-3xl"
-        aria-hidden="true"
-      />
-      <div
-        className="no-print pointer-events-none fixed bottom-0 left-10 h-72 w-72 rounded-full bg-pastoral/15 blur-3xl"
-        aria-hidden="true"
-      />
-
+    <div className="min-h-screen bg-[#EEF2F7]">
       {/* Tooltip flotante en modo compacto para evitar recorte por scroll */}
       {collapsed && hoveredCompactTab && (
         <div
-          className="no-print hidden lg:flex fixed z-50 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl bg-slate-900/95 backdrop-blur-md text-white px-3 py-1.5 text-xs font-bold shadow-xl border border-white/15 pointer-events-none transition-all duration-150"
+          className="no-print hidden lg:flex fixed z-50 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs font-bold shadow-xl border border-white/15 pointer-events-none transition-all duration-150"
           style={{ top: hoveredCompactTab.top, left: hoveredCompactTab.left }}
         >
           <span>{hoveredCompactTab.label}</span>
@@ -691,7 +690,7 @@ export function BackstageShell({
       )}
 
       {/* Barra superior compacta solo para móvil/tablet */}
-      <header className="no-print lg:hidden sticky top-0 z-40 bg-[#1A235A]/90 backdrop-blur-xl text-white shadow-md border-b border-white/10">
+      <header className="no-print lg:hidden sticky top-0 z-40 bg-gradient-to-r from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white shadow-md">
         <div className="px-3 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -757,28 +756,6 @@ export function BackstageShell({
         </div>
 
         <div className="flex-1 min-w-0">
-          {/* Barra superior discreta de herramientas en escritorio */}
-          <div className="no-print hidden lg:flex items-center justify-between gap-3 mb-5 rounded-2xl bg-white/85 backdrop-blur-xs border border-slate-200/80 px-4 py-2.5 shadow-card">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-pastoral/10 text-pastoral flex items-center justify-center shrink-0">
-                <ActiveIcon className="h-4 w-4" />
-              </div>
-              <div className="leading-tight min-w-0">
-                <div className="text-xs font-extrabold text-slate-900 truncate">
-                  {activeTabObj.label}
-                </div>
-                <div className="text-[11px] text-slate-500 truncate">
-                  {currentUser?.name || 'Pastoral ESFER'} · {roleLabel}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
-              <InstallPwaButton variant="light" />
-            </div>
-          </div>
-
           <main key={activeTab} className="pb-10 v11-view-enter">
             {children}
           </main>

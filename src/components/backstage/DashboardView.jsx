@@ -128,6 +128,15 @@ export function DashboardView({
   const myName = (currentUser?.name || '').trim().toLowerCase();
 
   const now = new Date();
+  const currentHour = now.getHours();
+  const timeGreeting =
+    currentHour < 12 ? 'Buenos días' : currentHour < 19 ? 'Buenas tardes' : 'Buenas noches';
+  const userDisplayName = (currentUser?.name || '').trim();
+  const todayFormatted = now.toLocaleDateString('es-MX', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
   const todayIso = getLocalTodayIso();
   const currentMonthKey = todayIso.slice(0, 7);
   const currentMonthLabel = now.toLocaleDateString('es-MX', {
@@ -349,14 +358,14 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Encabezado y acciones rápidas */}
+      {/* Saludo personalizado y acciones rápidas */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
-            Dashboard de Pastoral · Eventos en Puerta
+            {userDisplayName ? `${timeGreeting}, ${userDisplayName}` : timeGreeting}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Panorama operativo de planeaciones, actividades y seguimiento por plantel.
+            <span className="capitalize">{todayFormatted}</span> · Panorama operativo de Pastoral ESFER
           </p>
         </div>
 

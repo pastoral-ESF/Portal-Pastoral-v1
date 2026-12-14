@@ -265,7 +265,7 @@ export function PublicRouteRenderer({
           backstageRole={backstageRole}
         />
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        <main key={publicTab} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 v11-view-enter">
           {publicTab === 'home' && (
             <HomeView
               notices={db.notices}

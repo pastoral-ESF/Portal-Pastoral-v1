@@ -1092,77 +1092,79 @@ export default function App() {
       <div className="no-print min-h-screen">
         <AppUpdateBanner />
         <Suspense fallback={<LazyViewFallback />}>
-          <PublicRouteRenderer
-            mode={mode}
-            routes={routes}
-            db={db}
-            allUnifiedEvents={allUnifiedEvents}
-            publicEvents={publicEvents}
-            remoteLoaded={remoteLoaded}
-            currentUser={currentUser}
-            onAuthenticatedUser={(user) => setCurrentUser(user)}
-            isPastoralTeam={isPastoralTeam}
-            backstageRole={backstageRole}
-            publicTab={publicTab}
-            onPublicNavigate={handlePublicNavigate}
-            onOpenBackstage={handleOpenBackstage}
-            onSubmitAccompaniment={handleSubmitAccompaniment}
-            onPrintPermissionSlip={handlePrintPermissionSlip}
-            onReturnToPublic={() => {
-              window.location.hash = '';
-              setMode('public');
-            }}
-            onToast={addToast}
-          />
-
-          {mode === 'gate' && (
-            <BackstageGate
-              onAuthenticated={handleAuthenticated}
-              onCancel={() => setMode('public')}
-            />
-          )}
-
-          {mode === 'backstage' && backstageRole && (
-            <BackstageRouter
-              backstageRole={backstageRole}
-              currentUser={currentUser}
-              onCurrentUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-              backstageTab={backstageTab}
-              setBackstageTab={setBackstageTab}
-              onExitToPublic={() => setMode('public')}
-              onLogout={handleLogout}
-              unreadInboxCount={unreadInboxCount}
-              pendingTasksCount={pendingTasksCount}
-              activeCycle={activeCycle}
-              availableCycles={availableCycles}
-              setActiveCycle={setActiveCycle}
-              onOpenCycleWizard={() => setCycleWizardOpen(true)}
-              isPastoralTeam={isPastoralTeam}
-              isFullAdmin={isFullAdmin}
-              isCoordinatorOnly={isCoordinatorOnly}
-              auxPlantel={auxPlantel}
+          <div key={mode} className="v11-view-enter">
+            <PublicRouteRenderer
+              mode={mode}
+              routes={routes}
               db={db}
-              scopedCartas={scopedCartas}
-              scopedUnifiedEvents={scopedUnifiedEvents}
-              scopedQuickEvents={scopedQuickEvents}
-              scopedNotices={scopedNotices}
-              scopedMessages={scopedMessages}
-              editingCartaIntent={editingCartaIntent}
-              setEditingCartaIntent={setEditingCartaIntent}
-              taskEventIntent={taskEventIntent}
-              setTaskEventIntent={setTaskEventIntent}
-              evaluatingEvent={evaluatingEvent}
-              setEvaluatingEvent={setEvaluatingEvent}
-              registeringEvent={registeringEvent}
-              setRegisteringEvent={setRegisteringEvent}
-              registrationCenterEventId={registrationCenterEventId}
-              setRegistrationCenterEventId={setRegistrationCenterEventId}
-              hasPendingNotionImport={hasPendingNotionImport}
-              handlers={backstageHandlers}
-              automationConfigured={automationService.isConfigured(db.portalSettings)}
+              allUnifiedEvents={allUnifiedEvents}
+              publicEvents={publicEvents}
+              remoteLoaded={remoteLoaded}
+              currentUser={currentUser}
+              onAuthenticatedUser={(user) => setCurrentUser(user)}
+              isPastoralTeam={isPastoralTeam}
+              backstageRole={backstageRole}
+              publicTab={publicTab}
+              onPublicNavigate={handlePublicNavigate}
+              onOpenBackstage={handleOpenBackstage}
+              onSubmitAccompaniment={handleSubmitAccompaniment}
+              onPrintPermissionSlip={handlePrintPermissionSlip}
+              onReturnToPublic={() => {
+                window.location.hash = '';
+                setMode('public');
+              }}
               onToast={addToast}
             />
-          )}
+
+            {mode === 'gate' && (
+              <BackstageGate
+                onAuthenticated={handleAuthenticated}
+                onCancel={() => setMode('public')}
+              />
+            )}
+
+            {mode === 'backstage' && backstageRole && (
+              <BackstageRouter
+                backstageRole={backstageRole}
+                currentUser={currentUser}
+                onCurrentUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+                backstageTab={backstageTab}
+                setBackstageTab={setBackstageTab}
+                onExitToPublic={() => setMode('public')}
+                onLogout={handleLogout}
+                unreadInboxCount={unreadInboxCount}
+                pendingTasksCount={pendingTasksCount}
+                activeCycle={activeCycle}
+                availableCycles={availableCycles}
+                setActiveCycle={setActiveCycle}
+                onOpenCycleWizard={() => setCycleWizardOpen(true)}
+                isPastoralTeam={isPastoralTeam}
+                isFullAdmin={isFullAdmin}
+                isCoordinatorOnly={isCoordinatorOnly}
+                auxPlantel={auxPlantel}
+                db={db}
+                scopedCartas={scopedCartas}
+                scopedUnifiedEvents={scopedUnifiedEvents}
+                scopedQuickEvents={scopedQuickEvents}
+                scopedNotices={scopedNotices}
+                scopedMessages={scopedMessages}
+                editingCartaIntent={editingCartaIntent}
+                setEditingCartaIntent={setEditingCartaIntent}
+                taskEventIntent={taskEventIntent}
+                setTaskEventIntent={setTaskEventIntent}
+                evaluatingEvent={evaluatingEvent}
+                setEvaluatingEvent={setEvaluatingEvent}
+                registeringEvent={registeringEvent}
+                setRegisteringEvent={setRegisteringEvent}
+                registrationCenterEventId={registrationCenterEventId}
+                setRegistrationCenterEventId={setRegistrationCenterEventId}
+                hasPendingNotionImport={hasPendingNotionImport}
+                handlers={backstageHandlers}
+                automationConfigured={automationService.isConfigured(db.portalSettings)}
+                onToast={addToast}
+              />
+            )}
+          </div>
 
           {isFullAdmin && (
             <NewCycleWizardModal

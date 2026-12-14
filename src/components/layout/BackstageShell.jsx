@@ -183,8 +183,9 @@ export function BackstageShell({
   onToast,
   children,
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [hoveredCompactTab, setHoveredCompactTab] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [gestionOpen, setGestionOpen] = useState(true);
   const searchInputRef = useRef(null);
@@ -268,15 +269,31 @@ export function BackstageShell({
 
     if (isCompact) {
       return (
-        <div key={tab.id} className="relative group flex justify-center">
+        <div
+          key={tab.id}
+          className="relative flex justify-center"
+          onMouseEnter={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setHoveredCompactTab({
+              label: tab.label,
+              badge: badgeCount,
+              top: rect.top + rect.height / 2,
+              left: rect.right + 12,
+            });
+          }}
+          onMouseLeave={() => setHoveredCompactTab(null)}
+        >
           <button
             type="button"
-            onClick={() => handleSelectNav(tab.id)}
-            title={tab.label}
-            className={`relative h-10 w-10 rounded-full flex items-center justify-center transition-all ${
+            onClick={() => {
+              setHoveredCompactTab(null);
+              handleSelectNav(tab.id);
+            }}
+            aria-label={tab.label}
+            className={`relative h-9 w-9 rounded-full flex items-center justify-center transition-all duration-200 ${
               isActive
                 ? 'bg-white text-pastoral-deep shadow-lg shadow-black/25 scale-105'
-                : 'bg-white/[0.07] border border-white/10 text-blue-100/85 hover:bg-white/15 hover:text-white'
+                : 'bg-white/[0.09] border border-white/15 text-blue-100/90 hover:bg-white/20 hover:text-white'
             }`}
           >
             <Icon className="h-4 w-4 shrink-0" />
@@ -292,9 +309,6 @@ export function BackstageShell({
               </span>
             )}
           </button>
-          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-14 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-slate-900 text-white px-2.5 py-1 text-[11px] font-bold shadow-lg border border-white/10">
-            {tab.label}
-          </span>
         </div>
       );
     }
@@ -304,11 +318,11 @@ export function BackstageShell({
         key={tab.id}
         type="button"
         onClick={() => handleSelectNav(tab.id)}
-        className={`w-full flex items-center justify-between gap-2 text-left transition-all ${
+        className={`w-full flex items-center justify-between gap-2 text-left transition-all duration-200 ${
           isActive
-            ? 'v11-active-cutout rounded-2xl lg:rounded-r-none bg-white text-pastoral-deep font-extrabold py-2.5 pl-3.5 pr-3 lg:pr-4 shadow-sm'
-            : `lg:mr-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.12] hover:border-white/20 text-blue-100/90 hover:text-white font-semibold ${
-                isSubItem ? 'py-2 pl-3 pr-2.5 text-[11px]' : 'py-2.5 px-3.5 text-xs'
+            ? 'v11-active-cutout rounded-2xl lg:rounded-r-none bg-white text-pastoral-deep font-extrabold py-2 pl-3.5 pr-3 lg:pr-4 shadow-sm'
+            : `lg:mr-3.5 rounded-2xl border border-white/10 bg-white/[0.06] hover:bg-white/[0.15] hover:border-white/25 text-blue-100/90 hover:text-white font-semibold ${
+                isSubItem ? 'py-1.5 pl-3 pr-2.5 text-[11px]' : 'py-2 px-3.5 text-xs'
               }`
         }`}
       >
@@ -350,14 +364,14 @@ export function BackstageShell({
 
     return (
       <aside
-        className={`flex h-full rounded-[1.75rem] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.42)] border border-white/15 overflow-hidden transition-all duration-300 ${
-          isCompact ? 'w-[76px]' : 'w-[300px] xl:w-[314px]'
+        className={`flex h-full rounded-[1.75rem] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.35)] border border-white/25 overflow-hidden transition-[width] duration-300 ease-out backdrop-blur-xl ${
+          isCompact ? 'w-[74px]' : 'w-[292px] xl:w-[308px]'
         }`}
       >
-        {/* PANEL PRINCIPAL OSCURO (Gradiente profundo ESFER) */}
+        {/* PANEL PRINCIPAL TRANSLÚCIDO GLASSMORPHIC (Gradiente ESFER con transparencia) */}
         <div
-          className={`flex-1 min-w-0 flex flex-col bg-gradient-to-b from-[#2B3890] via-[#1A235A] to-[#0D1333] text-white ${
-            isCompact ? 'px-2.5 py-4 items-center' : 'pl-3.5 pr-3.5 lg:pr-0 py-4'
+          className={`flex-1 min-w-0 flex flex-col bg-gradient-to-b from-[#2B3890]/85 via-[#1A235A]/82 to-[#0D1333]/88 backdrop-blur-xl text-white ${
+            isCompact ? 'px-2.5 py-3.5 items-center' : 'pl-3.5 pr-3.5 lg:pr-0 py-3.5'
           }`}
         >
           {/* Header de marca + Botón colapsar */}
@@ -461,8 +475,8 @@ export function BackstageShell({
           {/* Lista de navegación */}
           <nav
             aria-label="Navegación Backstage"
-            className={`flex-1 overflow-y-auto v11-scroll py-3 ${
-              isCompact ? 'space-y-2 w-full' : 'space-y-1.5'
+            className={`flex-1 overflow-y-auto v11-scroll py-2.5 ${
+              isCompact ? 'space-y-1.5 w-full' : 'space-y-1'
             }`}
           >
             {primaryTabs.map((tab) => renderNavPill(tab, { isCompact }))}
@@ -603,7 +617,7 @@ export function BackstageShell({
 
         {/* RIEL BLANCO CONTEXTUAL (solo en modo expandido escritorio, firma visual V11) */}
         {!isCompact && !isMobileDrawer && (
-          <div className="hidden lg:flex w-11 bg-white flex-col items-center justify-between py-4 border-l border-slate-100 shrink-0">
+          <div className="hidden lg:flex w-11 bg-white/95 backdrop-blur-md flex-col items-center justify-between py-4 border-l border-white/40 shrink-0">
             <div className="flex flex-col items-center gap-2.5">
               <div
                 title={activeTabObj.label}
@@ -650,9 +664,34 @@ export function BackstageShell({
   };
 
   return (
-    <div className="min-h-screen bg-[#EEF2F7]">
+    <div className="min-h-screen relative bg-gradient-to-br from-[#E6ECF8] via-[#EEF2F9] to-[#E9EEF7]">
+      {/* Halos ambientales suaves para resaltar la transparencia de la barra lateral */}
+      <div
+        className="no-print pointer-events-none fixed -top-24 -left-24 h-80 w-80 rounded-full bg-pastoral-cyan/20 blur-3xl"
+        aria-hidden="true"
+      />
+      <div
+        className="no-print pointer-events-none fixed bottom-0 left-10 h-72 w-72 rounded-full bg-pastoral/15 blur-3xl"
+        aria-hidden="true"
+      />
+
+      {/* Tooltip flotante en modo compacto para evitar recorte por scroll */}
+      {collapsed && hoveredCompactTab && (
+        <div
+          className="no-print hidden lg:flex fixed z-50 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-xl bg-slate-900/95 backdrop-blur-md text-white px-3 py-1.5 text-xs font-bold shadow-xl border border-white/15 pointer-events-none transition-all duration-150"
+          style={{ top: hoveredCompactTab.top, left: hoveredCompactTab.left }}
+        >
+          <span>{hoveredCompactTab.label}</span>
+          {hoveredCompactTab.badge > 0 && (
+            <span className="rounded-full bg-pastoral-gold text-pastoral-deep px-1.5 py-0.2 text-[10px] font-black">
+              {hoveredCompactTab.badge}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Barra superior compacta solo para móvil/tablet */}
-      <header className="no-print lg:hidden sticky top-0 z-40 bg-gradient-to-r from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white shadow-md">
+      <header className="no-print lg:hidden sticky top-0 z-40 bg-[#1A235A]/90 backdrop-blur-xl text-white shadow-md border-b border-white/10">
         <div className="px-3 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -740,7 +779,9 @@ export function BackstageShell({
             </div>
           </div>
 
-          <main className="pb-10">{children}</main>
+          <main key={activeTab} className="pb-10 v11-view-enter">
+            {children}
+          </main>
         </div>
       </div>
     </div>

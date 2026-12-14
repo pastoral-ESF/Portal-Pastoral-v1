@@ -1856,9 +1856,9 @@ export function TransportPermitsPanel({
             ? 'Configurar Permiso / Carta Responsiva'
             : 'Configurar Permiso de Traslado'
         }
-        maxWidth="max-w-lg"
+        maxWidth="max-w-xl"
       >
-        <div className="space-y-3.5 max-h-[75vh] overflow-y-auto pr-1">
+        <div className="space-y-3.5">
           {/* Estado abierto / cerrado */}
           <label className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 cursor-pointer">
             <div>

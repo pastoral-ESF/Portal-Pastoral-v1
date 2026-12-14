@@ -24,9 +24,47 @@ function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+const SALESIAN_S_CONTROL = [
+  [0.0, 54],
+  [0.2, -8],
+  [0.35, -42],
+  [0.46, 12],
+  [0.57, 46],
+  [0.78, -6],
+  [1.0, -54],
+];
+
 /**
- * Genera el contorno orgánico tipo líquido usando dos ondas sinusoidales
- * suaves por fila (inspirado en rowOffset(n) para deformación continua).
+ * Interpolación suave (Catmull-Rom 1D) para trazar la silueta de la "S" Salesiana
+ * en la frontera blanca del divisor.
+ */
+function sampleSalesianSCurve(ratio) {
+  const pts = SALESIAN_S_CONTROL;
+  const r = Math.max(0, Math.min(1, ratio));
+  let idx = 0;
+  while (idx < pts.length - 2 && r > pts[idx + 1][0]) {
+    idx += 1;
+  }
+  const p0 = pts[Math.max(0, idx - 1)][1];
+  const p1 = pts[idx][1];
+  const p2 = pts[idx + 1][1];
+  const p3 = pts[Math.min(pts.length - 1, idx + 2)][1];
+  const span = pts[idx + 1][0] - pts[idx][0] || 1;
+  const t = Math.max(0, Math.min(1, (r - pts[idx][0]) / span));
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+/**
+ * Genera el contorno orgánico tipo líquido usando la silueta de la S Salesiana
+ * en reposo y dos ondas sinusoidales durante la transición.
  */
 function buildLiquidPanelPath(progress, phases) {
   const ease = easeInOutCubic(progress);
@@ -38,10 +76,8 @@ function buildLiquidPanelPath(progress, phases) {
     const ratio = i / WAVE_STEPS;
     const y = ratio * SVG_H;
 
-    // Onda en reposo suave (S orgánica) + perturbación líquida en transición
-    const restWave =
-      18 * Math.sin(ratio * Math.PI * 2.2 + 0.5) +
-      9 * Math.cos(ratio * Math.PI * 3.8 - 0.3);
+    // Silueta de la S Salesiana en reposo
+    const restWave = sampleSalesianSCurve(ratio);
 
     const dynamicWaveA =
       sweepSurge *
@@ -63,7 +99,7 @@ function buildLiquidPanelPath(progress, phases) {
         ? SVG_W
         : Math.max(
             leftX + 4,
-            Math.min(SVG_W, 495 + ease * 505 + restWave * (1 - ease) + dynamicWaveB)
+            Math.min(SVG_W, 492 + ease * 508 + restWave * (1 - ease) + dynamicWaveB)
           );
 
     leftPoints.push([leftX, y]);
@@ -292,13 +328,13 @@ export function BackstageGate({ onAuthenticated }) {
                 swapped ? 'md:order-2' : 'md:order-1'
               }`}
             >
-              {/* Encabezado: logo ESFER Salesianos centrado sin burbuja */}
+              {/* Encabezado: logo ESFER Salesianos centrado y de mayor tamaño */}
               <div
                 className={`flex items-center justify-center transition-opacity duration-300 ${
                   contentVisible ? 'opacity-100' : 'opacity-0'
                 }`}
               >
-                <LogoImage type="esfer" className="h-9 sm:h-10 w-auto object-contain" />
+                <LogoImage type="esfer" className="h-12 sm:h-14 w-auto object-contain" />
               </div>
 
               {/* Centro visual */}
@@ -310,22 +346,22 @@ export function BackstageGate({ onAuthenticated }) {
                 <PastoralVisualIllustration isActivating={isActivatingAnimator} />
 
                 <div className="space-y-2 max-w-xs mx-auto">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-100 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-pastoral">
-                    <Sparkles className="h-3 w-3 text-pastoral-gold" />
-                    <span>
-                      {isActivatingAnimator
-                        ? 'Movimiento Juvenil Salesiano'
-                        : 'Departamento de Pastoral'}
-                    </span>
-                  </div>
-                  <h2 className="text-2xl font-black text-pastoral-deep tracking-tight">
-                    {isActivatingAnimator ? 'Activa tu acceso MJS' : 'Portal Pastoral'}
-                  </h2>
-                  <p className="text-xs text-slate-500 leading-relaxed">
+                  {isActivatingAnimator && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-100 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-pastoral">
+                      <Sparkles className="h-3 w-3 text-pastoral-gold" />
+                      <span>Movimiento Juvenil Salesiano</span>
+                    </div>
+                  )}
+                  <h2 className="text-xl sm:text-2xl font-black text-pastoral-deep tracking-tight leading-snug">
                     {isActivatingAnimator
-                      ? 'Crea tu contraseña personal usando el correo registrado en el Directorio MJS.'
+                      ? 'Activa tu acceso MJS'
                       : 'Sistema de Administración Pastoral'}
-                  </p>
+                  </h2>
+                  {isActivatingAnimator && (
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Crea tu contraseña personal usando el correo registrado en el Directorio MJS.
+                    </p>
+                  )}
                 </div>
               </div>
 

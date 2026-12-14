@@ -305,8 +305,8 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
             </button>
           </form>
 
-          {/* Accesos rápidos de prueba (solo visibles cuando .env de Firebase no está configurado) */}
-          {!isFirebase && (
+          {/* Accesos rápidos de prueba (solo visibles en modo desarrollo cuando .env de Firebase no está configurado) */}
+          {import.meta.env.DEV && !isFirebase && DEMO_USERS.length > 0 && (
             <div className="rounded-2xl bg-black/25 border border-white/10 p-3 space-y-2">
               <div className="text-[11px] font-bold text-white/90 text-center">
                 Accesos de prueba locales (clic para rellenar)
@@ -318,7 +318,6 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
                     type="button"
                     onClick={() => quickFillDemo(u)}
                     className="rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 px-2.5 py-1 text-[10px] font-bold text-blue-100 transition-colors"
-                    title={`${u.email} / ${u.password}`}
                   >
                     {u.plantel === 'General'
                       ? 'Coord. General'

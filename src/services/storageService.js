@@ -8,7 +8,7 @@
  */
 
 import { doc, getDoc, onSnapshot, setDoc, updateDoc, deleteField } from 'firebase/firestore';
-import { firestoreDb, isFirebaseConfigured } from './firebase';
+import { auth, firestoreDb, isFirebaseConfigured } from './firebase';
 import { SEED_DATA } from '../data/seedData';
 import {
   DEFAULT_EVALUATION_TEMPLATES,
@@ -146,8 +146,8 @@ export const storageService = {
       } catch {
         // ignore
       }
-      // Si Firestore aún tenía plantillas de una versión anterior, actualiza solo las plantillas en state_v1
-      if (needsTemplateMigration) {
+      // Si Firestore aún tenía plantillas de una versión anterior y hay usuario autenticado, migrar state_v1
+      if (needsTemplateMigration && auth?.currentUser) {
         setDoc(
           ref,
           {

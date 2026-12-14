@@ -44,6 +44,8 @@ import {
 import { studentRosterService } from '../../services/studentRosterService';
 import { registrationService } from '../../services/registrationService';
 import { automationService } from '../../services/automationService';
+import { passLookupService } from '../../services/passLookupService';
+import { saveDevicePassRef, normalizeKeyText } from '../../utils/cryptoHelpers';
 
 const ESFER_PLANTELES = ['Cordilleras', 'Kennedy', 'Glandorff'];
 const RETIRO_PLANTELES = [
@@ -198,26 +200,26 @@ export function PublicTransportPermitView({
   const [submitting, setSubmitting] = useState(false);
   const [submittedPermit, setSubmittedPermit] = useState(null);
 
-  // Si el enlace prellenado corresponde a un permiso ya firmado, mostrarlo directamente sin duplicar
+  // Si el enlace prellenado corresponde a una inscripción ya con permiso firmado, leerlo por getDoc directo
   useEffect(() => {
     if (!linkedRegistrationId || submittedPermit) return;
     let cancelled = false;
-    transportPermitService
-      .findExistingPermit({
-        campaignId: settings.id || 'semana-cultural',
-        linkedRegistrationId,
-        studentName: prefill?.n || '',
-      })
-      .then((existing) => {
-        if (!cancelled && existing) {
-          setSubmittedPermit({ ...existing, _alreadySigned: true });
+    registrationService
+      .getRegistrationById(linkedRegistrationId)
+      .then(async (reg) => {
+        if (!cancelled && reg?.linkedPermitId) {
+          const existing = await transportPermitService.getPermitById(reg.linkedPermitId);
+          if (!cancelled && existing && existing.approvalStatus !== 'rejected') {
+            saveDevicePassRef({ kind: 'permit', id: existing.id });
+            setSubmittedPermit({ ...existing, _alreadySigned: true });
+          }
         }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [linkedRegistrationId, settings.id, prefill?.n, submittedPermit]);
+  }, [linkedRegistrationId, submittedPermit]);
   const [offerManualReview, setOfferManualReview] = useState(false);
   const [error, setError] = useState('');
 
@@ -398,18 +400,29 @@ export function PublicTransportPermitView({
 
     setSubmitting(true);
     try {
-      // Candado anti-duplicados: si ya existe un permiso activo/en revisión para este alumno en esta campaña, mostrar el existente
-      const existingPermit = await transportPermitService.findExistingPermit({
-        campaignId: settings.id || 'semana-cultural',
-        linkedRegistrationId,
-        studentName: studentName.trim(),
-        studentMatricula: studentMatricula.trim(),
-      });
-      if (existingPermit) {
-        setSubmittedPermit({ ...existingPermit, _alreadySigned: true });
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setSubmitting(false);
-        return;
+      // Candado antiduplicados sin listar la colección (dedupeKeys/{hash})
+      const campaignKey = settings.id || 'semana-cultural';
+      const permitKindKey = isRetiro ? 'retiro' : 'traslado';
+      const dedupeRawKey = `permit|${campaignKey}|${normalizeKeyText(studentName)}|${permitKindKey}`;
+      const existingCheck = await passLookupService.checkDedupeKey(dedupeRawKey);
+      if (existingCheck.exists) {
+        const existingPermit = existingCheck.data?.refId
+          ? await transportPermitService.getPermitById(existingCheck.data.refId).catch(() => null)
+          : null;
+        if (existingPermit && existingPermit.approvalStatus !== 'rejected') {
+          saveDevicePassRef({ kind: 'permit', id: existingPermit.id });
+          setSubmittedPermit({ ...existingPermit, _alreadySigned: true });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setSubmitting(false);
+          return;
+        }
+        if (!existingPermit) {
+          setError(
+            `El alumno ${studentName.trim()} ya tiene un permiso registrado para esta actividad (Folio ${existingCheck.data?.folio || ''}). Puedes abrirlo en "Mis pases" usando tu correo o teléfono y folio.`
+          );
+          setSubmitting(false);
+          return;
+        }
       }
 
       let approvalStatus = 'approved';
@@ -503,6 +516,13 @@ export function PublicTransportPermitView({
         signatureDataUrl,
         privacyAcceptedAt: new Date().toISOString(),
       });
+
+      // Guardar en cartera local, índice passLookup y llave dedupeKeys
+      saveDevicePassRef({ kind: 'permit', id: saved.id });
+      passLookupService.indexRecord({ kind: 'permit', record: saved }).catch(() => {});
+      passLookupService
+        .claimDedupeKey(dedupeRawKey, { kind: 'permit', refId: saved.id, folio: permitCode })
+        .catch(() => {});
 
       // Si vino vinculado desde una Inscripción, marcar automáticamente "Permiso firmado" en la lista de Inscripciones
       if (linkedRegistrationId) {

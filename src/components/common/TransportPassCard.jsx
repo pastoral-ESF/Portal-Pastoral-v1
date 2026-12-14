@@ -77,7 +77,8 @@ function escapeHtml(s = '') {
 export function openWindshieldPlacardPrint(permit) {
   if (!permit) return;
   const code = permit.permitCode || permit.id || 'TR-00000';
-  const qrUrl = buildQrImageUrl(code, 260);
+  const qrPayload = permit.id || code;
+  const qrUrl = buildQrImageUrl(qrPayload, 260);
   const origin = window.location.origin;
   const w = window.open('', '_blank', 'width=980,height=720');
   if (!w) return;
@@ -239,6 +240,7 @@ export function TransportPassCard({ permit }) {
   const canvasRef = useRef(null);
   const [imgUrl, setImgUrl] = useState('');
   const code = permit?.permitCode || permit?.id || 'TR-00000';
+  const qrPayload = permit?.id || code;
 
   useEffect(() => {
     if (!permit) return;
@@ -256,7 +258,7 @@ export function TransportPassCard({ permit }) {
       const [esferLogo, pastoralLogo, qrImg] = await Promise.all([
         loadImg('/assets/logo-esfer.png'),
         loadImg('/assets/logo-pastoral.png'),
-        loadImg(buildQrImageUrl(code, 280)),
+        loadImg(buildQrImageUrl(qrPayload, 280)),
       ]);
       if (cancelled) return;
 

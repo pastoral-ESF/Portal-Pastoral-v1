@@ -15,6 +15,7 @@ import {
   orderBy,
 } from 'firebase/firestore';
 import { firestoreDb, isFirebaseConfigured } from './firebase';
+import { random5DigitCode } from '../utils/cryptoHelpers';
 
 const LOCAL_REGS_KEY = 'portal_pastoral_registrations_v1';
 
@@ -73,8 +74,7 @@ export const DEFAULT_ACCESS_PASS_CONFIG = {
 };
 
 export function generatePassCode(prefix = 'ESFER') {
-  const num = Math.floor(10000 + Math.random() * 90000);
-  return `${prefix}-${num}`;
+  return `${prefix}-${random5DigitCode()}`;
 }
 
 function readLocalRegistrations() {

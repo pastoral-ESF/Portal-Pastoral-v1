@@ -26,6 +26,8 @@ import { compressMemberPhoto } from '../../services/mjsDirectoryService';
 import { registrationService, generatePassCode } from '../../services/registrationService';
 import { studentRosterService } from '../../services/studentRosterService';
 import { automationService } from '../../services/automationService';
+import { passLookupService } from '../../services/passLookupService';
+import { saveDevicePassRef, normalizeKeyText } from '../../utils/cryptoHelpers';
 
 const FAMILY_RELATIONSHIPS = [
   'Mamá',
@@ -204,9 +206,8 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
       let reviewReason = '';
       let studentValidationKey = '';
 
-      const existing = await registrationService.listEventRegistrations(event.id);
-      const cleanVisitorName = normalizeCompare(fullName);
-      const cleanStudentName = normalizeCompare(studentName);
+      const cleanVisitorName = normalizeKeyText(fullName);
+      const cleanStudentName = normalizeKeyText(studentName);
 
       if (isAlumni) {
         if (requireApprovalForAlumni) {
@@ -242,46 +243,48 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
         reviewReason = 'Apellido del visitante no coincide con los apellidos del alumno';
       }
 
-      // Candado anti-duplicado: evitar que el mismo familiar/visitante saque dos pases para el mismo alumno
-      const duplicate = existing.find((r) => {
-        if (!r.isAccessPass || r.approvalStatus === 'rejected') return false;
-        if (normalizeCompare(r.fullName) !== cleanVisitorName) return false;
-        if (isAlumni) {
-          return String(r.visitorType || '').toLowerCase().includes('exalumno');
-        }
-        if (studentValidationKey && r.studentValidationKey) {
-          return r.studentValidationKey === studentValidationKey;
-        }
-        return (
-          normalizeCompare(r.studentName) === cleanStudentName &&
-          normalizeCompare(r.plantel) === normalizeCompare(plantel)
-        );
-      });
+      const studentScopeKey = isAlumni
+        ? 'exalumno'
+        : studentValidationKey || `${cleanStudentName}|${normalizeKeyText(plantel)}`;
 
-      if (duplicate) {
-        setDuplicatePass(duplicate);
-        setError(
-          duplicate.approvalStatus === 'pending'
-            ? `Ya existe una solicitud pendiente a nombre de ${duplicate.fullName} (Folio ${duplicate.passCode || ''}). No es necesario registrarte de nuevo.`
-            : `Ya existe un pase registrado a nombre de ${duplicate.fullName} (Folio ${duplicate.passCode || ''}). Puedes abrir y descargar tu pase existente aquí abajo.`
-        );
-        setSubmitting(false);
-        return;
+      // Candado antiduplicados sin listar la colección: dedupeKeys/{hash}
+      const dupRawKey = `passdup|${event.id}|${cleanVisitorName}|${studentScopeKey}`;
+      const dupCheck = await passLookupService.checkDedupeKey(dupRawKey);
+      if (dupCheck.exists) {
+        const existingDup = dupCheck.data?.refId
+          ? await registrationService.getRegistrationById(dupCheck.data.refId).catch(() => null)
+          : null;
+        if (existingDup && existingDup.approvalStatus !== 'rejected') {
+          setDuplicatePass(existingDup);
+          setError(
+            existingDup.approvalStatus === 'pending'
+              ? `Ya existe una solicitud pendiente a nombre de ${existingDup.fullName} (Folio ${existingDup.passCode || ''}). No es necesario registrarte de nuevo.`
+              : `Ya existe un pase registrado a nombre de ${existingDup.fullName} (Folio ${existingDup.passCode || ''}). Puedes abrir y descargar tu pase existente aquí abajo.`
+          );
+          setSubmitting(false);
+          return;
+        }
+        if (!existingDup) {
+          setError(
+            `Ya existe una solicitud o pase registrado a nombre de ${fullName.trim()} para este evento (Folio ${dupCheck.data?.folio || ''}).`
+          );
+          setSubmitting(false);
+          return;
+        }
       }
 
-      // Verificar tope de pases por alumno si está configurado
-      if (!isAlumni && maxPassesPerStudent > 0 && (studentValidationKey || cleanStudentName)) {
-        const usedCount = existing.filter((r) => {
-          if (r.approvalStatus === 'rejected') return false;
-          if (studentValidationKey && r.studentValidationKey) {
-            return r.studentValidationKey === studentValidationKey;
+      // Verificar tope de pases por alumno sin listar registros mediante ranuras en dedupeKeys
+      let openSlotKey = '';
+      if (!isAlumni && maxPassesPerStudent > 0 && studentScopeKey) {
+        for (let slot = 1; slot <= maxPassesPerStudent; slot += 1) {
+          const candidateSlotKey = `passslot|${event.id}|${studentScopeKey}|slot${slot}`;
+          const slotCheck = await passLookupService.checkDedupeKey(candidateSlotKey);
+          if (!slotCheck.exists) {
+            openSlotKey = candidateSlotKey;
+            break;
           }
-          return (
-            normalizeCompare(r.studentName) === cleanStudentName &&
-            normalizeCompare(r.plantel) === normalizeCompare(plantel)
-          );
-        }).length;
-        if (usedCount >= maxPassesPerStudent) {
+        }
+        if (!openSlotKey) {
           setError(
             `Este alumno ya alcanzó el límite máximo de ${maxPassesPerStudent} pase(s) familiar(es) permitidos para este evento.`
           );
@@ -322,6 +325,21 @@ export function PublicAccessPassFormView({ event, config, portalSettings = null 
         photoDataUrl,
         checkIns: {},
       });
+
+      // Guardar en cartera local del dispositivo, índice passLookup y llaves dedupeKeys
+      saveDevicePassRef({ kind: 'registration', id: saved.id });
+      passLookupService.indexRecord({ kind: 'registration', record: saved }).catch(() => {});
+      passLookupService
+        .claimDedupeKey(dupRawKey, { kind: 'registration', refId: saved.id, folio: passCode })
+        .catch(() => {});
+      if (openSlotKey) {
+        passLookupService
+          .claimDedupeKey(openSlotKey, { kind: 'slot', refId: saved.id, folio: passCode })
+          .catch(() => {});
+      }
+      if (Number(config?.maxCapacity || 0) > 0) {
+        passLookupService.incrementEventCounter(event.id).catch(() => {});
+      }
 
       if (approvalStatus === 'approved' && email.trim() && portalSettings?.autoEmailRegistrationConfirm) {
         automationService

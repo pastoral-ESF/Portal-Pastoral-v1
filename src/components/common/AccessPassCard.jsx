@@ -103,6 +103,7 @@ export function AccessPassCard({ record, eventTitle = '' }) {
 
   const isAlumni = String(record?.visitorType || '').toLowerCase().includes('exalumno');
   const passCode = record?.passCode || record?.id || 'ESFER-00000';
+  const qrPayload = record?.id || passCode;
 
   useEffect(() => {
     if (!record) return;
@@ -121,7 +122,7 @@ export function AccessPassCard({ record, eventTitle = '' }) {
         loadImageSafe(record.photoDataUrl),
         loadImageSafe('/assets/logo-esfer.png'),
         loadImageSafe('/assets/logo-pastoral.png'),
-        loadImageSafe(buildQrImageUrl(passCode, 280)),
+        loadImageSafe(buildQrImageUrl(qrPayload, 280)),
       ]);
       if (cancelled) return;
 
@@ -339,7 +340,7 @@ export function AccessPassCard({ record, eventTitle = '' }) {
     return () => {
       cancelled = true;
     };
-  }, [record, eventTitle, isAlumni, passCode]);
+  }, [record, eventTitle, isAlumni, passCode, qrPayload]);
 
   const handleDownload = () => {
     if (!passUrl) return;

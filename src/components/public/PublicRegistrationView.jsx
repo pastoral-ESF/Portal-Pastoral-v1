@@ -28,6 +28,8 @@ import {
   SHIRT_SIZE_OPTIONS,
 } from '../../services/registrationService';
 import { automationService } from '../../services/automationService';
+import { passLookupService } from '../../services/passLookupService';
+import { saveDevicePassRef, normalizeKeyText } from '../../utils/cryptoHelpers';
 import { buildTransportPermitLink } from '../../services/transportPermitService';
 import {
   mjsDirectoryService,
@@ -176,20 +178,21 @@ export function PublicRegistrationView({
     setQuickNotFound(false);
   };
 
+  const maxCapacity = Number(config?.maxCapacity || 0);
+
   useEffect(() => {
-    if (!event?.id) {
+    if (!event?.id || maxCapacity <= 0) {
       setLoadingCount(false);
       return;
     }
     setLoadingCount(true);
-    registrationService
-      .listEventRegistrations(event.id)
-      .then((list) => setCurrentCount(list.length))
+    passLookupService
+      .getEventCounter(event.id)
+      .then((count) => setCurrentCount(count))
       .catch(() => setCurrentCount(0))
       .finally(() => setLoadingCount(false));
-  }, [event?.id]);
+  }, [event?.id, maxCapacity]);
 
-  const maxCapacity = Number(config?.maxCapacity || 0);
   const isFull = maxCapacity > 0 && currentCount >= maxCapacity;
   const todayIso = new Date().toISOString().slice(0, 10);
   const isExpired = Boolean(config?.deadline && config.deadline < todayIso);
@@ -652,24 +655,25 @@ export function PublicRegistrationView({
     setError('');
     setSubmitting(true);
     try {
-      // Candado anti-duplicados: evitar que la misma persona se inscriba varias veces al mismo evento
-      const normName = (s = '') =>
-        String(s || '')
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-      const targetName = normName(fullName);
-      const existingRegs = await registrationService.listEventRegistrations(event.id);
-      const duplicateReg = (existingRegs || []).find(
-        (r) => r.approvalStatus !== 'rejected' && normName(r.fullName) === targetName
-      );
-      if (duplicateReg) {
-        setSubmittedRecord({ ...duplicateReg, _alreadyRegistered: true });
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        setSubmitting(false);
-        return;
+      // Candado antiduplicados sin listar la colección (clave atómica dedupeKeys/{hash})
+      const targetName = normalizeKeyText(fullName);
+      const dedupeKey = `reg|${event.id}|${targetName}`;
+      const existingCheck = await passLookupService.checkDedupeKey(dedupeKey);
+      if (existingCheck.exists) {
+        const existingRec = existingCheck.data?.refId
+          ? await registrationService.getRegistrationById(existingCheck.data.refId).catch(() => null)
+          : null;
+        if (existingRec && existingRec.approvalStatus !== 'rejected') {
+          setSubmittedRecord({ ...existingRec, _alreadyRegistered: true });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          setSubmitting(false);
+          return;
+        }
+        if (!existingRec) {
+          setError(`Ya existe una inscripción registrada a nombre de ${fullName.trim()} para este evento.`);
+          setSubmitting(false);
+          return;
+        }
       }
 
       const saved = await registrationService.submitRegistration({
@@ -701,6 +705,11 @@ export function PublicRegistrationView({
           value: String(customAnswers[cq.id] || '').trim(),
         })),
       });
+      saveDevicePassRef({ kind: 'registration', id: saved.id });
+      passLookupService.claimDedupeKey(dedupeKey, { kind: 'registration', refId: saved.id }).catch(() => {});
+      if (maxCapacity > 0) {
+        passLookupService.incrementEventCounter(event.id).catch(() => {});
+      }
       setSubmittedRecord(saved);
       // Envío silencioso de confirmación por correo si el participante dejó su email
       if (

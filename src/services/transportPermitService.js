@@ -13,6 +13,7 @@ import {
   orderBy,
 } from 'firebase/firestore';
 import { firestoreDb, isFirebaseConfigured } from './firebase';
+import { random5DigitCode } from '../utils/cryptoHelpers';
 
 const LOCAL_PERMITS_KEY = 'portal_pastoral_transport_permits_v1';
 
@@ -127,8 +128,7 @@ export function getTransportModeMeta(modeId) {
 }
 
 export function generatePermitCode() {
-  const num = Math.floor(10000 + Math.random() * 90000);
-  return `TR-${num}`;
+  return `TR-${random5DigitCode()}`;
 }
 
 export function compressInePhoto(file, maxSide = 640, quality = 0.72) {

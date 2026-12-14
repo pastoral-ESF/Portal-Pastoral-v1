@@ -64,16 +64,18 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
     if (!currentUser?.uid || !myForm.name.trim()) return;
     setSavingMe(true);
     try {
-      await authService.saveUserProfile(currentUser.uid, {
-        name: myForm.name.trim(),
-        plantel: myForm.plantel,
-      });
+      await authService.saveUserProfile(
+        currentUser.uid,
+        {
+          name: myForm.name.trim(),
+        },
+        { isAdminEdit: false }
+      );
       onCurrentUserUpdated({
         ...currentUser,
         name: myForm.name.trim(),
-        plantel: myForm.plantel,
       });
-      if (onToast) onToast('Tu perfil fue actualizado correctamente');
+      if (onToast) onToast('Tu nombre de perfil fue actualizado correctamente');
       fetchUsers();
     } catch (err) {
       console.error(err);
@@ -92,12 +94,16 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
   const handleSaveOtherUser = async (userRow) => {
     setSavingUid(userRow.uid);
     try {
-      await authService.saveUserProfile(userRow.uid, {
-        name: userRow.name,
-        plantel: userRow.plantel,
-        role: userRow.role,
-        mjsAssociations: Array.isArray(userRow.mjsAssociations) ? userRow.mjsAssociations : [],
-      });
+      await authService.saveUserProfile(
+        userRow.uid,
+        {
+          name: userRow.name,
+          plantel: userRow.plantel,
+          role: userRow.role,
+          mjsAssociations: Array.isArray(userRow.mjsAssociations) ? userRow.mjsAssociations : [],
+        },
+        { isAdminEdit: true }
+      );
       if (userRow.uid === currentUser?.uid) {
         onCurrentUserUpdated({
           ...currentUser,

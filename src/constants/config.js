@@ -12,6 +12,7 @@ export const ROLES = {
   COORDINADOR: 'coordinador',
   AUXILIAR: 'auxiliar',
   ANIMADOR: 'animador',
+  SIN_ACCESO: 'sin_acceso',
 };
 
 export const ROLE_LABELS = {
@@ -19,6 +20,7 @@ export const ROLE_LABELS = {
   coordinador: 'Coordinador de Pastoral',
   auxiliar: 'Auxiliar / Agente de Pastoral',
   animador: 'Animador MJS',
+  sin_acceso: 'Sin acceso activo',
 };
 
 export function isFullAdminRole(role) {

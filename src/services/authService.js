@@ -1,6 +1,5 @@
-// Servicio de Autenticación Híbrido: Firebase Authentication + Respaldo Local Demo
-// Cuando .env contiene las llaves de Firebase, usa Firebase Auth + perfiles en Firestore (colección "users").
-// Mientras no haya .env configurado, permite iniciar sesión con los usuarios locales de demostración.
+// Servicio de Autenticación Híbrido: Firebase Authentication + Respaldo Local Demo (solo en desarrollo)
+// En producción usa Firebase Auth + perfiles en Firestore (colección "users").
 
 import {
   signInWithEmailAndPassword,
@@ -15,59 +14,65 @@ import { auth, firestoreDb, isFirebaseConfigured } from './firebase';
 import { ROLES, isPastoralTeamRole } from '../constants/config';
 
 const LOCAL_SESSION_KEY = 'portal_pastoral_local_user_v1';
+const NO_ACCESS_MSG =
+  'Tu cuenta aún no tiene acceso. Pide a Coordinación de Pastoral que la active.';
 
-export const DEMO_USERS = [
-  {
-    uid: 'demo-sdb',
-    email: 'sdb@esfer.edu.mx',
-    password: '1859',
-    name: 'P. Francisco Origel, SDB',
-    role: ROLES.SDB,
-    plantel: 'General',
-  },
-  {
-    uid: 'demo-general',
-    email: 'coordinacion@esfer.edu.mx',
-    password: '1859',
-    name: 'Coordinador de Pastoral',
-    role: ROLES.COORDINADOR,
-    plantel: 'General',
-  },
-  {
-    uid: 'demo-glandorff',
-    email: 'glandorff@esfer.edu.mx',
-    password: '1859',
-    name: 'Mariana Chávez (Glandorff)',
-    role: ROLES.AUXILIAR,
-    plantel: 'Glandorff',
-  },
-  {
-    uid: 'demo-kennedy',
-    email: 'kennedy@esfer.edu.mx',
-    password: '1859',
-    name: 'Diego Armendáriz (Kennedy)',
-    role: ROLES.AUXILIAR,
-    plantel: 'Kennedy',
-  },
-  {
-    uid: 'demo-cordilleras',
-    email: 'cordilleras@esfer.edu.mx',
-    password: '1859',
-    name: 'Sofía Trevizo (Cordilleras)',
-    role: ROLES.AUXILIAR,
-    plantel: 'Cordilleras',
-  },
-  {
-    uid: 'demo-animador',
-    email: 'animador@esfer.edu.mx',
-    password: '2026',
-    name: 'Animador MJS',
-    role: ROLES.ANIMADOR,
-    plantel: 'Kennedy',
-  },
-];
+// Usuarios de demostración: existen únicamente en modo desarrollo (nunca en el build de producción)
+export const DEMO_USERS = import.meta.env.DEV
+  ? [
+      {
+        uid: 'demo-sdb',
+        email: 'sdb@esfer.edu.mx',
+        password: '1859',
+        name: 'P. Francisco Origel, SDB',
+        role: ROLES.SDB,
+        plantel: 'General',
+      },
+      {
+        uid: 'demo-general',
+        email: 'coordinacion@esfer.edu.mx',
+        password: '1859',
+        name: 'Coordinador de Pastoral',
+        role: ROLES.COORDINADOR,
+        plantel: 'General',
+      },
+      {
+        uid: 'demo-glandorff',
+        email: 'glandorff@esfer.edu.mx',
+        password: '1859',
+        name: 'Mariana Chávez (Glandorff)',
+        role: ROLES.AUXILIAR,
+        plantel: 'Glandorff',
+      },
+      {
+        uid: 'demo-kennedy',
+        email: 'kennedy@esfer.edu.mx',
+        password: '1859',
+        name: 'Diego Armendáriz (Kennedy)',
+        role: ROLES.AUXILIAR,
+        plantel: 'Kennedy',
+      },
+      {
+        uid: 'demo-cordilleras',
+        email: 'cordilleras@esfer.edu.mx',
+        password: '1859',
+        name: 'Sofía Trevizo (Cordilleras)',
+        role: ROLES.AUXILIAR,
+        plantel: 'Cordilleras',
+      },
+      {
+        uid: 'demo-animador',
+        email: 'animador@esfer.edu.mx',
+        password: '2026',
+        name: 'Animador MJS',
+        role: ROLES.ANIMADOR,
+        plantel: 'Kennedy',
+      },
+    ]
+  : [];
 
-async function fetchOrCreateFirebaseProfile(firebaseUser, fallbackRole = ROLES.COORDINADOR) {
+async function fetchOrCreateFirebaseProfile(firebaseUser) {
+  const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
   const userRef = doc(firestoreDb, 'users', firebaseUser.uid);
   const snap = await getDoc(userRef);
 
@@ -75,9 +80,9 @@ async function fetchOrCreateFirebaseProfile(firebaseUser, fallbackRole = ROLES.C
     const data = snap.data();
     return {
       uid: firebaseUser.uid,
-      email: firebaseUser.email,
-      name: data.name || firebaseUser.displayName || firebaseUser.email.split('@')[0],
-      role: data.role || fallbackRole,
+      email: firebaseUser.email || cleanEmail,
+      name: data.name || firebaseUser.displayName || cleanEmail.split('@')[0] || 'Usuario',
+      role: data.role || ROLES.SIN_ACCESO,
       plantel: data.plantel || 'General',
       mjsAssociations: Array.isArray(data.mjsAssociations) ? data.mjsAssociations : [],
       authSource: 'firebase',
@@ -85,7 +90,6 @@ async function fetchOrCreateFirebaseProfile(firebaseUser, fallbackRole = ROLES.C
   }
 
   // Verificar si el correo corresponde a un Animador MJS autorizado antes de crear el perfil
-  const cleanEmail = (firebaseUser.email || '').trim().toLowerCase();
   let animatorAuth = null;
   if (cleanEmail) {
     try {
@@ -98,35 +102,41 @@ async function fetchOrCreateFirebaseProfile(firebaseUser, fallbackRole = ROLES.C
     }
   }
 
-  const profile = animatorAuth
-    ? {
-        uid: firebaseUser.uid,
-        email: cleanEmail,
-        name: animatorAuth.name || firebaseUser.displayName || cleanEmail.split('@')[0],
-        role: ROLES.ANIMADOR,
-        plantel: animatorAuth.plantel || 'General',
-        mjsAssociations: Array.isArray(animatorAuth.associations)
-          ? animatorAuth.associations
-          : [],
-        createdAt: new Date().toISOString(),
-      }
-    : {
-        uid: firebaseUser.uid,
-        email: firebaseUser.email,
-        name: firebaseUser.displayName || firebaseUser.email.split('@')[0],
-        role: fallbackRole,
-        plantel: 'General',
-        mjsAssociations: [],
-        createdAt: new Date().toISOString(),
-      };
+  if (animatorAuth) {
+    const now = new Date().toISOString();
+    const profile = {
+      uid: firebaseUser.uid,
+      email: cleanEmail,
+      name: animatorAuth.name || firebaseUser.displayName || cleanEmail.split('@')[0],
+      role: ROLES.ANIMADOR,
+      plantel: animatorAuth.plantel || 'General',
+      mjsAssociations: Array.isArray(animatorAuth.associations)
+        ? animatorAuth.associations
+        : [],
+      createdAt: now,
+      updatedAt: now,
+    };
 
-  try {
-    await setDoc(userRef, profile, { merge: true });
-  } catch (err) {
-    console.warn('No se pudo crear perfil en Firestore (revisa reglas de seguridad):', err);
+    try {
+      await setDoc(userRef, profile, { merge: true });
+    } catch (err) {
+      console.warn('No se pudo crear perfil de animador en Firestore:', err);
+      return { ...profile, role: ROLES.SIN_ACCESO, authSource: 'firebase' };
+    }
+
+    return { ...profile, authSource: 'firebase' };
   }
 
-  return { ...profile, authSource: 'firebase' };
+  // Usuario sin perfil asignado ni autorización de animador: NO se crea documento en Firestore ni se otorga acceso
+  return {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email || cleanEmail,
+    name: firebaseUser.displayName || cleanEmail.split('@')[0] || 'Usuario',
+    role: ROLES.SIN_ACCESO,
+    plantel: 'General',
+    mjsAssociations: [],
+    authSource: 'firebase',
+  };
 }
 
 export const authService = {
@@ -140,29 +150,44 @@ export const authService = {
 
     if (isFirebaseConfigured && auth) {
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-      const profile = await fetchOrCreateFirebaseProfile(
-        cred.user,
-        expectedRole === ROLES.ANIMADOR ? ROLES.ANIMADOR : ROLES.COORDINADOR
-      );
+      const profile = await fetchOrCreateFirebaseProfile(cred.user);
+
+      if (profile.role === ROLES.SIN_ACCESO) {
+        await signOut(auth);
+        throw new Error(NO_ACCESS_MSG);
+      }
 
       if (expectedRole === 'pastoral' && !isPastoralTeamRole(profile.role)) {
         await signOut(auth);
         throw new Error(
-          'Tu cuenta está registrada como Animador MJS. Selecciona el perfil "Animador MJS" para ingresar.'
+          profile.role === ROLES.ANIMADOR
+            ? 'Tu cuenta está registrada como Animador MJS. Selecciona el perfil "Animador MJS" para ingresar.'
+            : NO_ACCESS_MSG
         );
+      }
+
+      if (expectedRole === ROLES.ANIMADOR && profile.role !== ROLES.ANIMADOR && !isPastoralTeamRole(profile.role)) {
+        await signOut(auth);
+        throw new Error(NO_ACCESS_MSG);
       }
 
       return profile;
     }
 
-    // Modo demostración local (sin .env de Firebase todavía)
+    // Modo demostración local: estrictamente deshabilitado en producción
+    if (!import.meta.env.DEV) {
+      throw new Error(
+        'El acceso requiere conexión a Firebase Authentication configurada.'
+      );
+    }
+
     const found = DEMO_USERS.find(
       (u) => u.email.toLowerCase() === cleanEmail && u.password === cleanPassword
     );
 
     if (!found) {
       throw new Error(
-        'Correo o contraseña incorrectos. En modo demo puedes usar los accesos de prueba listados abajo.'
+        'Correo o contraseña incorrectos. En modo desarrollo puedes usar los accesos de prueba listados abajo.'
       );
     }
 
@@ -251,7 +276,8 @@ export const authService = {
         );
       }
 
-      // 3. Crear perfil en Firestore con rol Animador MJS y asociaciones vinculadas
+      // 3. Crear perfil en Firestore coincidiendo exactamente con canSelfActivate
+      const now = new Date().toISOString();
       const profile = {
         uid: cred.user.uid,
         email: cleanEmail,
@@ -259,8 +285,8 @@ export const authService = {
         role: ROLES.ANIMADOR,
         plantel: authData.plantel || 'General',
         mjsAssociations: Array.isArray(authData.associations) ? authData.associations : [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
       await setDoc(doc(firestoreDb, 'users', cred.user.uid), profile, { merge: true });
       return { ...profile, authSource: 'firebase' };
@@ -289,14 +315,16 @@ export const authService = {
       }
     }
 
-    // Respaldo modo demo local
-    try {
-      const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
-      const localUser = raw ? JSON.parse(raw) : null;
-      const found = DEMO_USERS.find((u) => u.email === localUser?.email);
-      if (found && found.password === cleanPassword) return true;
-    } catch {
-      // ignore
+    // Respaldo modo demo local: solo en desarrollo
+    if (import.meta.env.DEV) {
+      try {
+        const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
+        const localUser = raw ? JSON.parse(raw) : null;
+        const found = DEMO_USERS.find((u) => u.email === localUser?.email);
+        if (found && found.password === cleanPassword) return true;
+      } catch {
+        // ignore
+      }
     }
     throw new Error('Contraseña incorrecta. No se eliminó ninguna respuesta.');
   },
@@ -313,6 +341,7 @@ export const authService = {
   },
 
   getLocalSession() {
+    if (!import.meta.env.DEV) return null;
     try {
       const raw = window.localStorage.getItem(LOCAL_SESSION_KEY);
       return raw ? JSON.parse(raw) : null;
@@ -326,19 +355,29 @@ export const authService = {
       const snap = await getDocs(collection(firestoreDb, 'users'));
       return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
     }
-    return DEMO_USERS.map(({ password, ...rest }) => rest);
+    return import.meta.env.DEV ? DEMO_USERS.map(({ password, ...rest }) => rest) : [];
   },
 
-  async saveUserProfile(uid, updates) {
-    const cleanUpdates = {
-      name: (updates.name || '').trim(),
-      plantel: updates.plantel || 'General',
-      ...(updates.role ? { role: updates.role } : {}),
-      ...(Array.isArray(updates.mjsAssociations)
-        ? { mjsAssociations: updates.mjsAssociations }
-        : {}),
-      updatedAt: new Date().toISOString(),
-    };
+  /**
+   * Cuando un usuario edita su propio perfil (`isAdminEdit = false`),
+   * únicamente envía `name` y `updatedAt` (coincidiendo con las reglas de /users).
+   * Cambiar `role`, `plantel` o `mjsAssociations` queda exclusivo para SDB/Coordinador (`isAdminEdit = true`).
+   */
+  async saveUserProfile(uid, updates, { isAdminEdit = false } = {}) {
+    const cleanUpdates = isAdminEdit
+      ? {
+          name: (updates.name || '').trim(),
+          plantel: updates.plantel || 'General',
+          ...(updates.role ? { role: updates.role } : {}),
+          ...(Array.isArray(updates.mjsAssociations)
+            ? { mjsAssociations: updates.mjsAssociations }
+            : {}),
+          updatedAt: new Date().toISOString(),
+        }
+      : {
+          name: (updates.name || '').trim(),
+          updatedAt: new Date().toISOString(),
+        };
 
     if (isFirebaseConfigured && firestoreDb) {
       const userRef = doc(firestoreDb, 'users', uid);
@@ -346,13 +385,15 @@ export const authService = {
       return cleanUpdates;
     }
 
-    const current = this.getLocalSession();
-    if (current && current.uid === uid) {
-      const merged = { ...current, ...cleanUpdates };
-      try {
-        window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(merged));
-      } catch {
-        // ignore
+    if (import.meta.env.DEV) {
+      const current = this.getLocalSession();
+      if (current && current.uid === uid) {
+        const merged = { ...current, ...cleanUpdates };
+        try {
+          window.localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
       }
     }
     return cleanUpdates;
@@ -372,17 +413,18 @@ export const authService = {
           callback({
             uid: fbUser.uid,
             email: fbUser.email,
-            name: fbUser.email?.split('@')[0] || 'Usuario Pastoral',
-            role: ROLES.COORDINADOR,
+            name: fbUser.email?.split('@')[0] || 'Usuario',
+            role: ROLES.SIN_ACCESO,
             plantel: 'General',
+            mjsAssociations: [],
             authSource: 'firebase',
           });
         }
       });
     }
 
-    // En modo local, restaurar sesión si existe
-    callback(this.getLocalSession());
+    // En modo local (solo en desarrollo), restaurar sesión si existe
+    callback(import.meta.env.DEV ? this.getLocalSession() : null);
     return () => {};
   },
 };

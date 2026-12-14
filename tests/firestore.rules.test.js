@@ -252,9 +252,31 @@ describe('Firestore Security Rules - Portal Pastoral ESFER', () => {
     );
   });
 
-  it('4. Animador autorizado: auto-activa perfil animador, falla con coordinador, no lee nómina/sacramentos ni escala su rol', async () => {
+  it('4. Animador autorizado: exige email_verified para auto-activar perfil animador, falla con coordinador, no lee nómina/sacramentos ni escala su rol', async () => {
+    const unverifiedAnim = testEnv
+      .authenticatedContext('uid-new-anim', {
+        email: 'Nuevo.Anim@esfer.test',
+        email_verified: false,
+      })
+      .firestore();
+
+    // Falla si su correo todavía no está verificado
+    await assertFails(
+      setDoc(doc(unverifiedAnim, 'users', 'uid-new-anim'), {
+        uid: 'uid-new-anim',
+        role: 'animador',
+        email: 'nuevo.anim@esfer.test',
+        name: 'Nuevo Animador',
+        plantel: 'Kennedy',
+        mjsAssociations: ['CJDB', 'ADS'],
+      })
+    );
+
     const newAnim = testEnv
-      .authenticatedContext('uid-new-anim', { email: 'Nuevo.Anim@esfer.test' })
+      .authenticatedContext('uid-new-anim', {
+        email: 'Nuevo.Anim@esfer.test',
+        email_verified: true,
+      })
       .firestore();
 
     // Falla si intenta darse rol coordinador

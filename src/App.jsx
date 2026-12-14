@@ -283,10 +283,12 @@ export default function App() {
         if (user.role === ROLES.SIN_ACCESO) {
           setCurrentUser(null);
           authService.logout().catch(() => {});
-          addToast(
-            'Tu cuenta aún no tiene acceso. Pide a Coordinación de Pastoral que la active.',
-            'error'
-          );
+          if (!user.pendingEmailVerification) {
+            addToast(
+              'Tu cuenta aún no tiene acceso. Pide a Coordinación de Pastoral que la active.',
+              'error'
+            );
+          }
           return;
         }
         setCurrentUser(user);

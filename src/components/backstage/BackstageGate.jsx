@@ -23,6 +23,8 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState('');
   const [error, setError] = useState('');
 
   const isFirebase = authService.isFirebaseMode();
@@ -31,24 +33,59 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setVerificationNotice('');
     if (isActivatingAnimator && password !== confirmPassword) {
       setError('Las contraseñas no coinciden. Verifica ambos campos.');
       return;
     }
     setLoading(true);
     try {
-      const user = isActivatingAnimator
-        ? await authService.activateAnimatorAccount({ email, password })
-        : await authService.login({
-            email,
-            password,
-            expectedRole: selectedRole,
-          });
-      onAuthenticated(user);
+      if (isActivatingAnimator) {
+        const res = await authService.activateAnimatorAccount({ email, password });
+        if (res?.pendingEmailVerification) {
+          setAuthMode('login');
+          setConfirmPassword('');
+          setVerificationNotice(
+            `¡Cuenta creada! Enviamos un correo de verificación a ${res.email} (revisa también Spam / No deseado). Haz clic en el enlace que recibiste y luego presiona "Iniciar Sesión".`
+          );
+          return;
+        }
+        onAuthenticated(res);
+      } else {
+        const user = await authService.login({
+          email,
+          password,
+          expectedRole: selectedRole,
+        });
+        onAuthenticated(user);
+      }
     } catch (err) {
-      setError(err?.message || 'No se pudo iniciar sesión. Verifica tus credenciales.');
+      if (err?.code === 'auth/email-not-verified') {
+        setVerificationNotice(err.message);
+      } else {
+        setError(err?.message || 'No se pudo iniciar sesión. Verifica tus credenciales.');
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setError('');
+    setResendingVerification(true);
+    try {
+      const res = await authService.resendAnimatorVerificationEmail({ email, password });
+      if (res?.alreadyVerified && res?.user) {
+        onAuthenticated(res.user);
+        return;
+      }
+      setVerificationNotice(
+        `Correo de verificación reenviado a ${res?.email || email}. Revisa tu bandeja de entrada o Spam, abre el enlace y luego presiona "Iniciar Sesión".`
+      );
+    } catch (err) {
+      setError(err?.message || 'No se pudo reenviar el correo de verificación.');
+    } finally {
+      setResendingVerification(false);
     }
   };
 
@@ -280,6 +317,22 @@ export function BackstageGate({ onAuthenticated, onCancel }) {
                     className="w-full rounded-2xl bg-white/10 border border-white/25 pl-10 pr-4 py-2.5 text-sm font-semibold text-white placeholder:text-blue-200/50 focus:outline-none focus:ring-2 focus:ring-pastoral-gold"
                   />
                 </div>
+              </div>
+            )}
+
+            {verificationNotice && (
+              <div className="rounded-xl bg-emerald-500/20 border border-emerald-300/45 px-3.5 py-3 text-xs text-emerald-50 space-y-2">
+                <div className="font-bold leading-relaxed">{verificationNotice}</div>
+                {email && password && (
+                  <button
+                    type="button"
+                    disabled={resendingVerification}
+                    onClick={handleResendVerification}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-extrabold text-white transition-colors disabled:opacity-60"
+                  >
+                    {resendingVerification ? 'Reenviando...' : 'Reenviar correo de verificación'}
+                  </button>
+                )}
               </div>
             )}
 

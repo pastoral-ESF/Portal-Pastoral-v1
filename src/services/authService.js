@@ -4,6 +4,7 @@
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   signOut,
   onAuthStateChanged,
   EmailAuthProvider,
@@ -16,6 +17,8 @@ import { ROLES, isPastoralTeamRole } from '../constants/config';
 const LOCAL_SESSION_KEY = 'portal_pastoral_local_user_v1';
 const NO_ACCESS_MSG =
   'Tu cuenta aún no tiene acceso. Pide a Coordinación de Pastoral que la active.';
+const PENDING_EMAIL_VERIFICATION_MSG =
+  'Tu correo aún no ha sido verificado. Revisa tu bandeja de entrada o carpeta de Spam, haz clic en el enlace de verificación y vuelve a intentar Iniciar Sesión.';
 
 // Usuarios de demostración: existen únicamente en modo desarrollo (nunca en el build de producción)
 export const DEMO_USERS = import.meta.env.DEV
@@ -103,6 +106,21 @@ async function fetchOrCreateFirebaseProfile(firebaseUser) {
   }
 
   if (animatorAuth) {
+    if (!firebaseUser.emailVerified) {
+      return {
+        uid: firebaseUser.uid,
+        email: cleanEmail,
+        name: animatorAuth.name || firebaseUser.displayName || cleanEmail.split('@')[0],
+        role: ROLES.SIN_ACCESO,
+        plantel: animatorAuth.plantel || 'General',
+        mjsAssociations: Array.isArray(animatorAuth.associations)
+          ? animatorAuth.associations
+          : [],
+        pendingEmailVerification: true,
+        authSource: 'firebase',
+      };
+    }
+
     const now = new Date().toISOString();
     const profile = {
       uid: firebaseUser.uid,
@@ -118,6 +136,7 @@ async function fetchOrCreateFirebaseProfile(firebaseUser) {
     };
 
     try {
+      await firebaseUser.getIdToken(true);
       await setDoc(userRef, profile, { merge: true });
     } catch (err) {
       console.warn('No se pudo crear perfil de animador en Firestore:', err);
@@ -150,10 +169,20 @@ export const authService = {
 
     if (isFirebaseConfigured && auth) {
       const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+      try {
+        await cred.user.reload();
+      } catch {
+        // ignore reload failure
+      }
       const profile = await fetchOrCreateFirebaseProfile(cred.user);
 
       if (profile.role === ROLES.SIN_ACCESO) {
         await signOut(auth);
+        if (profile.pendingEmailVerification) {
+          const err = new Error(PENDING_EMAIL_VERIFICATION_MSG);
+          err.code = 'auth/email-not-verified';
+          throw err;
+        }
         throw new Error(NO_ACCESS_MSG);
       }
 
@@ -276,23 +305,48 @@ export const authService = {
         );
       }
 
-      // 3. Crear perfil en Firestore coincidiendo exactamente con canSelfActivate
-      const now = new Date().toISOString();
-      const profile = {
-        uid: cred.user.uid,
+      // 3. Enviar correo de verificación; el perfil en /users se creará al verificar el correo (regla canSelfActivate)
+      try {
+        await sendEmailVerification(cred.user);
+      } catch (err) {
+        console.warn('No se pudo enviar correo de verificación:', err);
+      }
+      await signOut(auth).catch(() => {});
+      return {
+        pendingEmailVerification: true,
         email: cleanEmail,
         name: authData.name || cleanEmail.split('@')[0],
-        role: ROLES.ANIMADOR,
-        plantel: authData.plantel || 'General',
-        mjsAssociations: Array.isArray(authData.associations) ? authData.associations : [],
-        createdAt: now,
-        updatedAt: now,
       };
-      await setDoc(doc(firestoreDb, 'users', cred.user.uid), profile, { merge: true });
-      return { ...profile, authSource: 'firebase' };
     }
 
     throw new Error('La activación de cuentas de animadores requiere conexión a Firebase.');
+  },
+
+  async resendAnimatorVerificationEmail({ email, password }) {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanPassword = (password || '').trim();
+    if (!cleanEmail || !cleanPassword) {
+      throw new Error('Escribe tu correo y contraseña para reenviar el enlace de verificación.');
+    }
+    if (!isFirebaseConfigured || !auth) {
+      throw new Error('Se requiere conexión a Firebase Authentication.');
+    }
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+    try {
+      await cred.user.reload();
+      if (cred.user.emailVerified) {
+        const profile = await fetchOrCreateFirebaseProfile(cred.user);
+        if (profile.role !== ROLES.SIN_ACCESO) {
+          return { alreadyVerified: true, user: profile };
+        }
+      }
+      await sendEmailVerification(cred.user);
+      return { sent: true, email: cleanEmail };
+    } finally {
+      if (!auth.currentUser?.emailVerified) {
+        await signOut(auth).catch(() => {});
+      }
+    }
   },
 
   async verifyCurrentPassword(password) {

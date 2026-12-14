@@ -10,6 +10,8 @@ import {
   FileText,
   LayoutGrid,
   CalendarDays,
+  CalendarClock,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CheckSquare,
@@ -17,6 +19,7 @@ import {
   UserPlus,
   Search,
   UploadCloud,
+  Plus,
 } from 'lucide-react';
 import {
   PLANTELES,
@@ -42,14 +45,8 @@ const MONTH_NAMES = [
   'Diciembre',
 ];
 
-const WEEKDAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-
-const PLANTEL_CHIP_STYLES = {
-  Glandorff: 'bg-pastoral text-white hover:bg-pastoral-deep',
-  Kennedy: 'bg-pastoral-cyan text-white hover:bg-sky-600',
-  Cordilleras: 'bg-lime-600 text-white hover:bg-lime-700',
-  General: 'bg-amber-500 text-white hover:bg-amber-600',
-};
+const WEEKDAYS_MON = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const FULL_WEEKDAYS_MON = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
 const PLANTEL_DOT_COLORS = {
   Glandorff: 'bg-pastoral',
@@ -57,6 +54,37 @@ const PLANTEL_DOT_COLORS = {
   Cordilleras: 'bg-lime-600',
   General: 'bg-amber-500',
 };
+
+const PLANTEL_TACTILE_STYLES = {
+  Glandorff: {
+    card: 'bg-[#F3F5FE] border-indigo-200/90 hover:border-indigo-400',
+    noteChip: 'bg-[#E5EAFC] text-[#1A235A] border-indigo-200 hover:bg-[#D8E1FB]',
+    pin: 'bg-[#2B3890] ring-indigo-200',
+    accentBar: 'bg-[#2B3890]',
+  },
+  Kennedy: {
+    card: 'bg-[#F0FAFF] border-sky-200/90 hover:border-sky-400',
+    noteChip: 'bg-[#DFF4FF] text-sky-950 border-sky-200 hover:bg-[#CDEEFF]',
+    pin: 'bg-[#00AEEF] ring-sky-200',
+    accentBar: 'bg-[#00AEEF]',
+  },
+  Cordilleras: {
+    card: 'bg-[#F3FCE9] border-lime-200/90 hover:border-lime-400',
+    noteChip: 'bg-[#E3F7CC] text-lime-950 border-lime-200 hover:bg-[#D5F2B4]',
+    pin: 'bg-lime-600 ring-lime-200',
+    accentBar: 'bg-lime-600',
+  },
+  General: {
+    card: 'bg-[#FFF9EB] border-amber-200/90 hover:border-amber-400',
+    noteChip: 'bg-[#FDEFC7] text-amber-950 border-amber-300/70 hover:bg-[#FCE6A6]',
+    pin: 'bg-[#FBB03B] ring-amber-200',
+    accentBar: 'bg-[#FBB03B]',
+  },
+};
+
+function getTactileStyle(plantel) {
+  return PLANTEL_TACTILE_STYLES[plantel] || PLANTEL_TACTILE_STYLES.General;
+}
 
 function formatHumanDate(dateStr) {
   if (!dateStr) return 'Por confirmar';
@@ -71,6 +99,44 @@ function getLocalTodayIso() {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function parseIsoParts(iso) {
+  const [y, m, d] = String(iso || '').split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function dateToIso(dt) {
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+    dt.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function shiftIsoDate(iso, deltaDays) {
+  const dt = parseIsoParts(iso) || new Date();
+  dt.setDate(dt.getDate() + deltaDays);
+  return dateToIso(dt);
+}
+
+function getMondayOfWeekIso(iso) {
+  const dt = parseIsoParts(iso) || new Date();
+  const day = dt.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  dt.setDate(dt.getDate() + diff);
+  return dateToIso(dt);
+}
+
+function doesEventFallOnIso(ev, iso) {
+  if (!ev?.date) return false;
+  if (ev.endDate && ev.endDate >= ev.date) {
+    return iso >= ev.date && iso <= ev.endDate;
+  }
+  return ev.date === iso;
+}
+
+function sortEventsByTime(list = []) {
+  return [...list].sort((a, b) => (a.startTime || '09:00').localeCompare(b.startTime || '09:00'));
 }
 
 function isPastEvent(ev, todayIso) {
@@ -120,10 +186,11 @@ export function CalendarManagerView({
   const [showPastEvents, setShowPastEvents] = useState(false); // Por defecto oculta eventos pasados (se pueden ver en gris)
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(60);
-  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'calendar'
+  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'month' | 'week' | 'day'
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState(BLANK_EVENT);
+  const [selectedDateIso, setSelectedDateIso] = useState(() => getLocalTodayIso());
   const [monthCursor, setMonthCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -138,11 +205,23 @@ export function CalendarManagerView({
   });
   const currentMonthKey = todayIso.slice(0, 7);
 
-  const openNew = () => {
+  const selectDateAndSync = (iso) => {
+    setSelectedDateIso(iso);
+    const dt = parseIsoParts(iso);
+    if (dt) {
+      setMonthCursor({ year: dt.getFullYear(), month: dt.getMonth() });
+    }
+  };
+
+  const openNew = (presetDateIso = '') => {
+    const targetDate =
+      typeof presetDateIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(presetDateIso)
+        ? presetDateIso
+        : selectedDateIso || getLocalTodayIso();
     setForm({
       ...BLANK_EVENT,
       plantel: restrictedPlantel || 'Glandorff',
-      date: getLocalTodayIso(),
+      date: targetDate,
       endDate: '',
     });
     setModalOpen(true);
@@ -266,21 +345,18 @@ export function CalendarManagerView({
   }, [filtered, visibleLimit]);
 
   const calendarDays = useMemo(() => {
-    const firstDay = new Date(monthCursor.year, monthCursor.month, 1).getDay();
+    const rawFirstDay = new Date(monthCursor.year, monthCursor.month, 1).getDay();
+    const firstDayMon = (rawFirstDay + 6) % 7; // Lunes = 0 ... Domingo = 6
     const totalDays = new Date(monthCursor.year, monthCursor.month + 1, 0).getDate();
     const cells = [];
-    for (let i = 0; i < firstDay; i += 1) cells.push(null);
+    for (let i = 0; i < firstDayMon; i += 1) cells.push(null);
     for (let d = 1; d <= totalDays; d += 1) {
       const iso = `${monthCursor.year}-${String(monthCursor.month + 1).padStart(2, '0')}-${String(
         d
       ).padStart(2, '0')}`;
-      const dayEvents = baseFiltered.filter((e) => {
-        if (!e.date) return false;
-        if (e.endDate && e.endDate >= e.date) {
-          return iso >= e.date && iso <= e.endDate;
-        }
-        return e.date === iso;
-      });
+      const dayEvents = sortEventsByTime(
+        baseFiltered.filter((e) => doesEventFallOnIso(e, iso))
+      );
       cells.push({ day: d, iso, events: dayEvents });
     }
     return cells;
@@ -296,16 +372,75 @@ export function CalendarManagerView({
     });
   }, [baseFiltered, monthCursor]);
 
+  const selectedDayEvents = useMemo(
+    () => sortEventsByTime(baseFiltered.filter((e) => doesEventFallOnIso(e, selectedDateIso))),
+    [baseFiltered, selectedDateIso]
+  );
+
+  const selectedDateMeta = useMemo(() => {
+    const dt = parseIsoParts(selectedDateIso) || new Date();
+    const monIdx = (dt.getDay() + 6) % 7;
+    return {
+      day: dt.getDate(),
+      monthName: MONTH_NAMES[dt.getMonth()],
+      year: dt.getFullYear(),
+      weekday: FULL_WEEKDAYS_MON[monIdx],
+      isWeekend: monIdx >= 5,
+    };
+  }, [selectedDateIso]);
+
+  const weekDays = useMemo(() => {
+    const startIso = getMondayOfWeekIso(selectedDateIso);
+    return Array.from({ length: 7 }, (_, idx) => {
+      const iso = shiftIsoDate(startIso, idx);
+      const dt = parseIsoParts(iso);
+      const events = sortEventsByTime(baseFiltered.filter((e) => doesEventFallOnIso(e, iso)));
+      return {
+        idx,
+        iso,
+        day: dt.getDate(),
+        monthShort: MONTH_NAMES[dt.getMonth()].slice(0, 3),
+        monthName: MONTH_NAMES[dt.getMonth()],
+        year: dt.getFullYear(),
+        weekday: FULL_WEEKDAYS_MON[idx],
+        shortWeekday: WEEKDAYS_MON[idx],
+        isWeekend: idx >= 5,
+        events,
+      };
+    });
+  }, [selectedDateIso, baseFiltered]);
+
+  const weekStats = useMemo(() => {
+    const total = weekDays.reduce((sum, d) => sum + d.events.length, 0);
+    const doneOrPast = weekDays.reduce(
+      (sum, d) => sum + d.events.filter((ev) => isPastEvent(ev, todayIso)).length,
+      0
+    );
+    const pct = total > 0 ? Math.round((doneOrPast / total) * 100) : 0;
+    return { total, doneOrPast, pct };
+  }, [weekDays, todayIso]);
+
+  const monthMiniStats = useMemo(() => {
+    const byPlantel = {};
+    monthEvents.forEach((ev) => {
+      const p = ev.plantel || 'General';
+      byPlantel[p] = (byPlantel[p] || 0) + 1;
+    });
+    return Object.entries(byPlantel).sort((a, b) => b[1] - a[1]);
+  }, [monthEvents]);
+
   const shiftMonth = (delta) => {
     setMonthCursor((prev) => {
       const next = new Date(prev.year, prev.month + delta, 1);
+      const nextIso = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`;
+      setSelectedDateIso(nextIso);
       return { year: next.getFullYear(), month: next.getMonth() };
     });
   };
 
   const goToToday = () => {
-    const now = new Date();
-    setMonthCursor({ year: now.getFullYear(), month: now.getMonth() });
+    const iso = getLocalTodayIso();
+    selectDateAndSync(iso);
   };
 
   return (
@@ -338,37 +473,37 @@ export function CalendarManagerView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Selector Vista Tarjetas (predeterminada) vs Vista Calendario */}
-          <div className="inline-flex items-center bg-white border border-slate-200 rounded-2xl p-1 shadow-card">
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                viewMode === 'cards'
-                  ? 'bg-pastoral text-white shadow-sm'
-                  : 'text-slate-600 hover:text-pastoral'
-              }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-              <span>Vista Tarjetas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                viewMode === 'calendar'
-                  ? 'bg-pastoral text-white shadow-sm'
-                  : 'text-slate-600 hover:text-pastoral'
-              }`}
-            >
-              <CalendarDays className="h-4 w-4" />
-              <span>Vista Calendario</span>
-            </button>
+          {/* Selector de 4 Vistas: Tarjetas | Mes | Semana | Día */}
+          <div className="inline-flex flex-wrap items-center bg-white border border-slate-200 rounded-2xl p-1 shadow-card gap-0.5">
+            {[
+              { id: 'cards', label: 'Tarjetas', icon: LayoutGrid },
+              { id: 'month', label: 'Mes', icon: CalendarDays },
+              { id: 'week', label: 'Semana', icon: BookOpen },
+              { id: 'day', label: 'Día', icon: CalendarClock },
+            ].map((v) => {
+              const Icon = v.icon;
+              const active = viewMode === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setViewMode(v.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                    active
+                      ? 'bg-pastoral text-white shadow-sm'
+                      : 'text-slate-600 hover:text-pastoral hover:bg-slate-50'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{v.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
-            onClick={openNew}
+            onClick={() => openNew()}
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 shadow-sm transition-all shrink-0"
           >
             <CalendarPlus className="h-4 w-4" />
@@ -518,8 +653,12 @@ export function CalendarManagerView({
             )}
           </div>
           <span className="text-xs font-bold text-slate-400">
-            {viewMode === 'calendar'
+            {viewMode === 'month'
               ? `${monthEvents.length} en este mes · ${baseFiltered.length} totales`
+              : viewMode === 'week'
+              ? `${weekStats.total} en esta semana · ${baseFiltered.length} totales`
+              : viewMode === 'day'
+              ? `${selectedDayEvents.length} en este día · ${baseFiltered.length} totales`
               : `Mostrando ${filtered.length} de ${unifiedEvents.length} eventos`}
           </span>
         </div>
@@ -562,17 +701,20 @@ export function CalendarManagerView({
         )}
       </div>
 
-      {/* Vista Tarjetas agrupadas por mes (predeterminada) */}
+      {/* VISTA 1: TARJETAS ESTILO TABLERO TÁCTIL (PINBOARD ESFER) */}
       {viewMode === 'cards' ? (
         <div className="space-y-6">
           {groupedByMonth.length === 0 && (
-            <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center text-sm text-slate-500">
+            <div className="rounded-3xl bg-[#FCFBF8] border border-slate-200 p-10 text-center text-sm text-slate-500">
               No hay eventos que coincidan con los filtros seleccionados.
             </div>
           )}
 
           {groupedByMonth.map((group) => (
-            <section key={group.key} className="space-y-3">
+            <section
+              key={group.key}
+              className="rounded-[2rem] bg-[#F6F2E9]/85 border border-amber-200/70 p-4 sm:p-5 space-y-4 shadow-card"
+            >
               {/* Encabezado del Mes */}
               <div className="flex items-center justify-between gap-3 px-1">
                 <div className="flex items-center gap-2.5">
@@ -583,214 +725,222 @@ export function CalendarManagerView({
                     {group.label}
                   </h2>
                 </div>
-                <span className="rounded-full bg-pastoral/10 text-pastoral px-3 py-1 text-xs font-extrabold">
+                <span className="rounded-full bg-white border border-amber-200/80 text-pastoral-deep px-3 py-1 text-xs font-extrabold shadow-xs">
                   {group.events.length} {group.events.length === 1 ? 'evento' : 'eventos'}
                 </span>
               </div>
 
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {group.events.map((ev) => {
-            const isQuick = ev.source === 'quick';
-            const rawQuick = isQuick ? quickEvents.find((q) => q.id === ev.id) : null;
-            const past = isPastEvent(ev, todayIso);
+                  const isQuick = ev.source === 'quick';
+                  const rawQuick = isQuick ? quickEvents.find((q) => q.id === ev.id) : null;
+                  const past = isPastEvent(ev, todayIso);
+                  const tactile = getTactileStyle(ev.plantel);
 
-            return (
-              <div
-                key={`${ev.source}-${ev.id}`}
-                className={`rounded-3xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors ${
-                  past
-                    ? 'bg-slate-50/90 border-slate-200/80 opacity-65 saturate-50'
-                    : 'bg-white border-slate-200 shadow-card'
-                }`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {past && (
-                      <span className="inline-flex items-center rounded-full bg-slate-200 text-slate-600 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
-                        Pasado
-                      </span>
-                    )}
-                    {ev.date === todayIso && (
-                      <span className="inline-flex items-center rounded-full bg-pastoral-gold text-pastoral-deep px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
-                        HOY
-                      </span>
-                    )}
-                    <span className={`text-xs font-extrabold ${past ? 'text-slate-500' : 'text-pastoral'}`}>
-                      {ev.date}
-                      {ev.endDate && ev.endDate > ev.date ? ` → ${ev.endDate}` : ''}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                        PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                  return (
+                    <article
+                      key={`${ev.source}-${ev.id}`}
+                      className={`relative rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                        past
+                          ? 'bg-slate-100/90 border-slate-200 text-slate-500'
+                          : `${tactile.card} shadow-card`
                       }`}
                     >
-                      {ev.plantel}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                        ev.visibility === 'publico'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {ev.visibility === 'publico' ? (
-                        <>
-                          <Eye className="h-3 w-3" /> Público
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3 w-3" /> Interno
-                        </>
-                      )}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-pastoral/5 text-pastoral px-2.5 py-0.5 text-[11px] font-semibold">
-                      {isQuick ? (
-                        ev.category || 'Evento rápido'
-                      ) : (
-                        <>
-                          <FileText className="h-3 w-3" /> Vinculado a Carta Descriptiva
-                        </>
-                      )}
-                    </span>
-                  </div>
+                      {/* Chincheta decorativa superior + fila de fecha/hora */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`h-3 w-3 rounded-full ring-2 shrink-0 ${
+                                past ? 'bg-slate-400 ring-slate-200' : tactile.pin
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-black ${
+                                ev.date === todayIso
+                                  ? 'bg-pastoral-gold text-pastoral-deep'
+                                  : past
+                                  ? 'bg-slate-200 text-slate-600'
+                                  : 'bg-white/90 text-pastoral-deep border border-slate-200/80'
+                              }`}
+                            >
+                              {ev.date === todayIso ? 'HOY · ' : ''}
+                              {ev.date}
+                              {ev.endDate && ev.endDate > ev.date ? ` → ${ev.endDate}` : ''}
+                            </span>
+                          </div>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 bg-white/80 rounded-full px-2 py-0.5 border border-slate-200/70 shrink-0">
+                            <Clock className="h-3 w-3 text-pastoral-cyan" />
+                            {ev.startTime || '09:00'}
+                          </span>
+                        </div>
 
-                  <h3 className="text-base font-extrabold text-slate-900">{ev.title}</h3>
-                  {ev.description && <p className="text-xs text-slate-600">{ev.description}</p>}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                            }`}
+                          >
+                            {ev.plantel}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              ev.visibility === 'publico'
+                                ? 'bg-emerald-100/80 text-emerald-800'
+                                : 'bg-slate-200/80 text-slate-700'
+                            }`}
+                          >
+                            {ev.visibility === 'publico' ? (
+                              <>
+                                <Eye className="h-2.5 w-2.5" /> Público
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="h-2.5 w-2.5" /> Interno
+                              </>
+                            )}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/80 text-pastoral px-2 py-0.5 text-[10px] font-semibold border border-slate-200/60">
+                            {isQuick ? ev.category || 'Rápido' : 'Carta Descriptiva'}
+                          </span>
+                        </div>
 
-                  <div className="flex flex-wrap gap-4 text-xs text-slate-500 pt-1">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 text-pastoral-cyan" />
-                      {ev.startTime || '09:00'}
-                      {ev.endTime ? ` - ${ev.endTime}` : ''}
-                    </span>
-                    {ev.location && (
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-pastoral-red" />
-                        {ev.location}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                        <div>
+                          <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                            {ev.title}
+                          </h3>
+                          {ev.description && (
+                            <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                              {ev.description}
+                            </p>
+                          )}
+                        </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {isQuick && onCreateCartaFromEvent && (
-                    <button
-                      type="button"
-                      onClick={() => onCreateCartaFromEvent(ev)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white border border-pastoral/20 px-3 py-1.5 text-xs font-extrabold transition-colors"
-                      title="Vincular y planear la Carta Descriptiva de este evento"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>Crear Carta</span>
-                    </button>
-                  )}
-                  {!isQuick && onOpenLinkedCarta && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenLinkedCarta(ev.cartaId)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3 py-1.5 text-xs font-extrabold transition-colors"
-                      title="Abrir la Carta Descriptiva vinculada"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>Ver / Editar Carta</span>
-                    </button>
-                  )}
-                  {isQuick && onToggleQuickVisibility && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleQuickVisibility(ev.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                        ev.visibility === 'publico'
-                          ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'
-                          : 'bg-slate-100 hover:bg-emerald-50 border-slate-200 text-slate-700 hover:text-emerald-800'
-                      }`}
-                      title="Cambiar visibilidad en el Visor Público"
-                    >
-                      {ev.visibility === 'publico' ? (
-                        <>
-                          <Eye className="h-3.5 w-3.5" /> Público
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" /> Hacer Público
-                        </>
-                      )}
-                    </button>
-                  )}
-                  {onOpenRegistration && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenRegistration(ev)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                        eventRegistrationConfigs[ev.id]?.enabled ||
-                        (ev.linkedQuickEventId &&
-                          eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
-                          ? 'bg-teal-50 hover:bg-teal-100 border-teal-300 text-teal-800'
-                          : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                      }`}
-                      title="Configurar formulario de inscripción, cupo y QR para este evento"
-                    >
-                      <UserPlus className="h-3.5 w-3.5 text-teal-700" />
-                      <span>
-                        {eventRegistrationConfigs[ev.id]?.enabled ||
-                        (ev.linkedQuickEventId &&
-                          eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
-                          ? 'Inscripción ✓'
-                          : 'Inscripción'}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onOpenEvaluation && onOpenEvaluation(ev)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                      eventEvaluationConfigs[ev.id]?.enabled
-                        ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
-                        : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                    }`}
-                    title="Configurar enlace, QR y resultados de evaluación de este evento"
-                  >
-                    <ClipboardCheck className="h-3.5 w-3.5 text-pastoral" />
-                    <span>
-                      {eventEvaluationConfigs[ev.id]?.enabled ? 'Evaluación ✓' : 'Evaluación'}
-                    </span>
-                  </button>
-                  {onDeriveTask && (
-                    <button
-                      type="button"
-                      onClick={() => onDeriveTask(ev)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 px-3 py-1.5 text-xs font-bold transition-colors"
-                      title="Crear un pendiente derivado de este evento"
-                    >
-                      <CheckSquare className="h-3.5 w-3.5" />
-                      <span>Derivar pendiente</span>
-                    </button>
-                  )}
-                  <CalendarExportMenu event={ev} compact onToast={onToast} />
-                  {isQuick && rawQuick && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(rawQuick)}
-                        className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-pastoral hover:bg-slate-50"
-                        title="Editar evento rápido"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteQuickEvent(rawQuick.id)}
-                        className="p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                        title="Eliminar evento rápido"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+                        {ev.location && (
+                          <div className="flex items-center gap-1 text-xs text-slate-500 font-medium">
+                            <MapPin className="h-3.5 w-3.5 text-pastoral-red shrink-0" />
+                            <span className="truncate">{ev.location}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5">
+                        {isQuick && onCreateCartaFromEvent && (
+                          <button
+                            type="button"
+                            onClick={() => onCreateCartaFromEvent(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-pastoral text-pastoral hover:text-white border border-pastoral/20 px-2.5 py-1.5 text-[11px] font-extrabold transition-colors"
+                            title="Vincular y planear la Carta Descriptiva de este evento"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>Crear Carta</span>
+                          </button>
+                        )}
+                        {!isQuick && onOpenLinkedCarta && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenLinkedCarta(ev.cartaId)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold transition-colors"
+                            title="Abrir la Carta Descriptiva vinculada"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>Ver Carta</span>
+                          </button>
+                        )}
+                        {isQuick && onToggleQuickVisibility && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleQuickVisibility(ev.id)}
+                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                              ev.visibility === 'publico'
+                                ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'
+                                : 'bg-white hover:bg-emerald-50 border-slate-200 text-slate-700 hover:text-emerald-800'
+                            }`}
+                            title="Cambiar visibilidad en el Visor Público"
+                          >
+                            {ev.visibility === 'publico' ? (
+                              <Eye className="h-3 w-3" />
+                            ) : (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            <span>{ev.visibility === 'publico' ? 'Público' : 'Hacer Público'}</span>
+                          </button>
+                        )}
+                        {onOpenRegistration && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRegistration(ev)}
+                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                              eventRegistrationConfigs[ev.id]?.enabled ||
+                              (ev.linkedQuickEventId &&
+                                eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
+                                ? 'bg-teal-50 hover:bg-teal-100 border-teal-300 text-teal-800'
+                                : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                            }`}
+                            title="Configurar formulario de inscripción, cupo y QR"
+                          >
+                            <UserPlus className="h-3 w-3 text-teal-700" />
+                            <span>
+                              {eventRegistrationConfigs[ev.id]?.enabled ||
+                              (ev.linkedQuickEventId &&
+                                eventRegistrationConfigs[ev.linkedQuickEventId]?.enabled)
+                                ? 'Inscripción ✓'
+                                : 'Inscripción'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenEvaluation && onOpenEvaluation(ev)}
+                          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                            eventEvaluationConfigs[ev.id]?.enabled
+                              ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                              : 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700'
+                          }`}
+                          title="Configurar enlace, QR y resultados de evaluación"
+                        >
+                          <ClipboardCheck className="h-3 w-3 text-pastoral" />
+                          <span>
+                            {eventEvaluationConfigs[ev.id]?.enabled ? 'Evaluación ✓' : 'Evaluación'}
+                          </span>
+                        </button>
+                        {onDeriveTask && (
+                          <button
+                            type="button"
+                            onClick={() => onDeriveTask(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 px-2.5 py-1.5 text-[11px] font-bold transition-colors"
+                            title="Crear un pendiente derivado de este evento"
+                          >
+                            <CheckSquare className="h-3 w-3" />
+                            <span>Pendiente</span>
+                          </button>
+                        )}
+                        <CalendarExportMenu event={ev} compact onToast={onToast} />
+                        {isQuick && rawQuick && (
+                          <div className="ml-auto flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(rawQuick)}
+                              className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-pastoral hover:bg-slate-50"
+                              title="Editar evento rápido"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteQuickEvent(rawQuick.id)}
+                              className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Eliminar evento rápido"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </section>
           ))}
@@ -807,167 +957,902 @@ export function CalendarManagerView({
             </div>
           )}
         </div>
-      ) : (
-        /* Vista Calendario Mensual en Backstage */
-        <div className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 shadow-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg sm:text-2xl font-black text-pastoral-deep">
-                {MONTH_NAMES[monthCursor.month]} {monthCursor.year}
-              </h2>
-              <button
-                type="button"
-                onClick={goToToday}
-                className="rounded-xl bg-slate-100 hover:bg-pastoral/10 text-slate-700 hover:text-pastoral px-3 py-1.5 text-xs font-bold transition-colors"
+      ) : viewMode === 'month' ? (
+        /* VISTA 2: MENSUAL TÁCTIL ESFER + PANEL LATERAL DEL DÍA */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Columna izquierda: Calendario Mensual tipo cuaderno espiral */}
+          <div className="lg:col-span-8 rounded-[2rem] bg-[#FCFBF8] border border-slate-200/90 shadow-card overflow-hidden">
+            {/* Barra de anillado metálico superior + Cabecera ESFER */}
+            <div className="relative bg-gradient-to-br from-[#1A235A] via-[#2B3890] to-[#3B4EC0] text-white px-5 pt-6 pb-5 overflow-hidden">
+              {/* Espiral metálica sutil arriba */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1.5 inset-x-8 flex justify-between"
               >
-                Hoy
-              </button>
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <span
+                    key={i}
+                    className="h-3.5 w-2 rounded-full bg-gradient-to-b from-slate-200 via-white to-slate-400 shadow-sm opacity-90"
+                  />
+                ))}
+              </div>
+              {/* Halo decorativo dorado ESFER */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -bottom-10 h-44 w-44 rounded-full bg-pastoral-gold/20 blur-2xl"
+              />
+
+              <div className="relative flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-widest text-pastoral-gold">
+                    {monthCursor.year} · Calendario Pastoral
+                  </div>
+                  <div className="flex items-center gap-3 mt-0.5">
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+                      {MONTH_NAMES[monthCursor.month]}
+                    </h2>
+                    <span className="rounded-full bg-white/15 border border-white/20 px-2.5 py-0.5 text-[11px] font-extrabold">
+                      {monthEvents.length} evento(s)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 bg-white/10 border border-white/15 rounded-2xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(-1)}
+                    className="h-8 w-8 rounded-xl hover:bg-white/20 flex items-center justify-center transition-colors"
+                    aria-label="Mes anterior"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goToToday}
+                    className="rounded-xl bg-pastoral-gold hover:bg-amber-400 text-pastoral-deep px-3 py-1.5 text-xs font-black transition-colors"
+                  >
+                    Hoy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(1)}
+                    className="h-8 w-8 rounded-xl hover:bg-white/20 flex items-center justify-center transition-colors"
+                    aria-label="Mes siguiente"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="hidden sm:inline text-xs font-semibold text-slate-400 mr-2">
-                Incluye eventos Públicos e Internos (🔒)
-              </span>
+            <div
+              key={`${monthCursor.year}-${monthCursor.month}`}
+              className="p-3 sm:p-5 space-y-3 v11-view-enter"
+            >
+              {/* Días de la semana Lunes a Domingo */}
+              <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-black uppercase tracking-wider pb-2 border-b border-slate-200/80">
+                {WEEKDAYS_MON.map((day, i) => (
+                  <div key={day} className={i >= 5 ? 'text-rose-500' : 'text-slate-500'}>
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+                {calendarDays.map((cell, idx) =>
+                  !cell ? (
+                    <div
+                      key={`empty-${idx}`}
+                      className="min-h-[82px] sm:min-h-[108px] rounded-2xl bg-slate-100/45"
+                    />
+                  ) : (
+                    <div
+                      key={cell.iso}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => selectDateAndSync(cell.iso)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          selectDateAndSync(cell.iso);
+                        }
+                      }}
+                      className={`group min-h-[82px] sm:min-h-[108px] rounded-2xl border p-1.5 sm:p-2 flex flex-col justify-between gap-1 cursor-pointer transition-all ${
+                        cell.iso === selectedDateIso
+                          ? 'bg-white border-pastoral ring-2 ring-pastoral/25 shadow-sm'
+                          : cell.iso === todayIso
+                          ? 'bg-amber-50/70 border-pastoral-gold'
+                          : cell.iso < todayIso
+                          ? 'bg-slate-50/80 border-slate-200/60 hover:bg-white'
+                          : 'bg-white/90 border-slate-200/80 hover:border-pastoral/40 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-xs font-black inline-flex items-center justify-center ${
+                            cell.iso === todayIso
+                              ? 'h-6 w-6 rounded-full bg-rose-500 text-white ring-2 ring-rose-200 shadow-xs'
+                              : cell.iso === selectedDateIso
+                              ? 'h-6 w-6 rounded-full bg-pastoral text-white'
+                              : cell.iso < todayIso
+                              ? 'text-slate-400'
+                              : (idx % 7) >= 5
+                              ? 'text-rose-600'
+                              : 'text-slate-800'
+                          }`}
+                        >
+                          {cell.day}
+                        </span>
+                        {cell.events.length > 0 && (
+                          <span className="rounded-full bg-slate-100 text-slate-600 px-1.5 py-0.5 text-[9px] font-black">
+                            {cell.events.length}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Notas tipo post-it dentro del día */}
+                      <div className="space-y-1 flex-1 overflow-hidden">
+                        {cell.events.slice(0, 2).map((ev, evIdx) => {
+                          const pastCell = cell.iso < todayIso;
+                          const tactile = getTactileStyle(ev.plantel);
+                          return (
+                            <button
+                              key={`${ev.source}-${ev.id}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectDateAndSync(cell.iso);
+                                setSelectedEvent(ev);
+                              }}
+                              title={`${ev.title} (${ev.plantel} · ${ev.startTime || '09:00'})`}
+                              className={`w-full text-left rounded-lg border px-1.5 py-0.5 text-[10px] font-bold truncate transition-transform ${
+                                evIdx % 2 === 0 ? '-rotate-[0.5deg]' : 'rotate-[0.5deg]'
+                              } group-hover:rotate-0 ${
+                                pastCell
+                                  ? 'bg-slate-200/75 border-slate-300/60 text-slate-500'
+                                  : ev.visibility === 'interno'
+                                  ? 'bg-slate-800 border-slate-700 text-white shadow-2xs'
+                                  : `${tactile.noteChip} shadow-2xs`
+                              }`}
+                            >
+                              {ev.visibility === 'interno' ? '🔒 ' : ''}
+                              {ev.title}
+                            </button>
+                          );
+                        })}
+                        {cell.events.length > 2 && (
+                          <div className="text-[9px] font-extrabold text-pastoral pl-1">
+                            +{cell.events.length - 2} más
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Puntos de colores inferiores si hay eventos */}
+                      {cell.events.length > 0 && (
+                        <div className="flex items-center gap-0.5 pt-0.5">
+                          {cell.events.slice(0, 4).map((ev, dotIdx) => (
+                            <span
+                              key={`${ev.id}-${dotIdx}`}
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                PLANTEL_DOT_COLORS[ev.plantel] || 'bg-amber-500'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Columna derecha: Tarjeta Lateral del Día Seleccionado + Resumen por Plantel */}
+          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-4">
+            <div className="rounded-[2rem] bg-[#FFFDF9] border border-slate-200 shadow-card overflow-hidden">
+              <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-white to-amber-50/60 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div
+                    className={`text-4xl font-black leading-none tracking-tighter ${
+                      selectedDateIso === todayIso || selectedDateMeta.isWeekend
+                        ? 'text-rose-500'
+                        : 'text-pastoral-deep'
+                    }`}
+                  >
+                    {selectedDateMeta.day}
+                  </div>
+                  <div className="min-w-0 leading-tight">
+                    <div className="text-xs font-black uppercase tracking-wider text-pastoral-gold">
+                      {selectedDateIso === todayIso ? 'Hoy' : selectedDateMeta.monthName}
+                    </div>
+                    <div className="text-sm font-extrabold text-slate-900 truncate">
+                      {selectedDateMeta.weekday}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {selectedDateMeta.monthName} {selectedDateMeta.year}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, -1))}
+                    className="h-8 w-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center"
+                    title="Día anterior"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, 1))}
+                    className="h-8 w-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center"
+                    title="Día siguiente"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between text-xs font-extrabold text-slate-500">
+                  <span>Agenda del día</span>
+                  <span className="rounded-full bg-pastoral/10 text-pastoral px-2.5 py-0.5 text-[11px]">
+                    {selectedDayEvents.length} actividad(es)
+                  </span>
+                </div>
+
+                {selectedDayEvents.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-5 text-center text-xs text-slate-500">
+                    Sin eventos programados para este día.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                    {selectedDayEvents.map((ev) => {
+                      const tactile = getTactileStyle(ev.plantel);
+                      return (
+                        <button
+                          key={`${ev.source}-${ev.id}`}
+                          type="button"
+                          onClick={() => setSelectedEvent(ev)}
+                          className="w-full text-left rounded-2xl border border-slate-200/80 bg-white hover:border-pastoral/50 hover:shadow-xs p-3 flex items-start gap-2.5 transition-all"
+                        >
+                          <span
+                            className={`w-1.5 self-stretch rounded-full shrink-0 ${tactile.accentBar}`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                              <span>
+                                {ev.startTime || '09:00'}
+                                {ev.endTime ? ` - ${ev.endTime}` : ''}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                {ev.visibility === 'interno' && <Lock className="h-2.5 w-2.5" />}
+                                {ev.plantel}
+                              </span>
+                            </div>
+                            <div className="text-xs font-extrabold text-slate-900 mt-0.5 leading-snug">
+                              {ev.title}
+                            </div>
+                            {ev.location && (
+                              <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                {ev.location}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => openNew(selectedDateIso)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white py-2.5 px-3 text-xs font-extrabold shadow-xs transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Agregar evento</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('day')}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 py-2.5 px-3 text-xs font-extrabold transition-colors"
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" />
+                    <span>Abrir Día completo</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Mini resumen mensual por plantel */}
+            <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card space-y-2.5">
+              <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+                Distribución en {MONTH_NAMES[monthCursor.month]}
+              </div>
+              {monthMiniStats.length === 0 ? (
+                <p className="text-xs text-slate-400">Sin eventos este mes.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {monthMiniStats.map(([plantel, count]) => (
+                    <span
+                      key={plantel}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                        PLANTEL_BADGE_STYLES[plantel] || PLANTEL_BADGE_STYLES.General
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          PLANTEL_DOT_COLORS[plantel] || 'bg-amber-500'
+                        }`}
+                      />
+                      <span>{plantel}:</span>
+                      <span className="font-black">{count}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : viewMode === 'week' ? (
+        /* VISTA 3: SEMANA EN FORMATO LIBRETA ABIERTA (LUN–JUE | VIE–DOM) */
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white border border-slate-200 px-5 py-3.5 shadow-card">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-widest text-pastoral">
+                Libreta Semanal ESFER
+              </div>
+              <h2 className="text-lg sm:text-2xl font-black text-slate-900">
+                {weekDays[0].day} {weekDays[0].monthShort} – {weekDays[6].day}{' '}
+                {weekDays[6].monthName} {weekDays[6].year}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-2xl bg-slate-100 border border-slate-200 p-1">
               <button
                 type="button"
-                onClick={() => shiftMonth(-1)}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
-                aria-label="Mes anterior"
+                onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, -7))}
+                className="h-8 w-8 rounded-xl bg-white hover:bg-pastoral/10 text-slate-700 flex items-center justify-center shadow-2xs"
+                aria-label="Semana anterior"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
-                onClick={() => shiftMonth(1)}
-                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600"
-                aria-label="Mes siguiente"
+                onClick={goToToday}
+                className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3.5 py-1.5 text-xs font-extrabold transition-colors"
+              >
+                Esta semana
+              </button>
+              <button
+                type="button"
+                onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, 7))}
+                className="h-8 w-8 rounded-xl bg-white hover:bg-pastoral/10 text-slate-700 flex items-center justify-center shadow-2xs"
+                aria-label="Semana siguiente"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 pb-2">
-            {WEEKDAYS.map((day) => (
-              <div key={day}>{day}</div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-1.5">
-            {calendarDays.map((cell, idx) =>
-              !cell ? (
+          {/* Libreta abierta de 2 páginas */}
+          <div className="relative grid grid-cols-1 lg:grid-cols-2 rounded-[2rem] bg-[#FCFBF8] border border-slate-200 shadow-card overflow-hidden">
+            {/* Espiral metálica central (solo escritorio) */}
+            <div
+              aria-hidden="true"
+              className="hidden lg:flex pointer-events-none absolute inset-y-6 left-1/2 -translate-x-1/2 z-10 flex-col justify-between items-center"
+            >
+              {Array.from({ length: 11 }).map((_, idx) => (
                 <div
-                  key={`empty-${idx}`}
-                  className="min-h-[84px] sm:min-h-[112px] rounded-2xl bg-slate-50/50"
+                  key={idx}
+                  className="h-3 w-7 rounded-full bg-gradient-to-r from-slate-300 via-white to-slate-400 border border-slate-300/80 shadow-sm"
                 />
-              ) : (
-                <div
-                  key={cell.iso}
-                  className={`min-h-[84px] sm:min-h-[112px] rounded-2xl border p-1.5 sm:p-2 flex flex-col gap-1 transition-colors ${
-                    cell.iso === todayIso
-                      ? 'bg-pastoral-gold/10 border-pastoral-gold ring-1 ring-pastoral-gold/40'
-                      : cell.iso < todayIso
-                      ? 'bg-slate-50/80 border-slate-100'
-                      : cell.events.length > 0
-                      ? 'bg-pastoral/[0.03] border-pastoral/20'
-                      : 'bg-white border-slate-100'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`text-xs font-extrabold inline-flex items-center justify-center ${
-                        cell.iso === todayIso
-                          ? 'h-6 w-6 rounded-full bg-pastoral text-white'
-                          : cell.iso < todayIso
-                          ? 'text-slate-400'
-                          : cell.events.length > 0
-                          ? 'text-pastoral-deep'
-                          : 'text-slate-400'
-                      }`}
-                    >
-                      {cell.day}
-                    </span>
-                    {cell.events.length > 0 && (
-                      <span className="hidden sm:inline text-[10px] font-bold text-slate-400">
-                        {cell.events.length}
-                      </span>
-                    )}
-                  </div>
+              ))}
+            </div>
 
-                  <div className="space-y-1 overflow-y-auto max-h-24 no-scrollbar">
-                    {cell.events.map((ev) => {
-                      const pastCell = cell.iso < todayIso;
-                      return (
-                        <button
-                          key={`${ev.source}-${ev.id}`}
-                          type="button"
-                          onClick={() => setSelectedEvent(ev)}
-                          title={`${ev.title} (${ev.plantel} · ${
-                            ev.visibility === 'publico' ? 'Público' : 'Interno'
-                          }${pastCell ? ' · Pasado' : ''})`}
-                          className={`w-full text-left rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-bold truncate transition-all ${
-                            pastCell
-                              ? 'bg-slate-200/80 text-slate-500 hover:bg-slate-300/80'
-                              : ev.visibility === 'interno'
-                              ? 'bg-slate-700 text-white hover:bg-slate-800 shadow-sm'
-                              : `${PLANTEL_CHIP_STYLES[ev.plantel] || PLANTEL_CHIP_STYLES.General} shadow-sm`
-                          }`}
-                        >
-                          {ev.visibility === 'interno' ? '🔒 ' : ''}
-                          {ev.title}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-
-          {/* Resumen de eventos del mes */}
-          <div className="pt-4 border-t border-slate-100 space-y-2.5">
-            <h3 className="text-sm font-extrabold text-slate-800">
-              Agenda de {MONTH_NAMES[monthCursor.month]} ({monthEvents.length})
-            </h3>
-            {monthEvents.length === 0 ? (
-              <p className="text-xs text-slate-500 py-2">
-                No hay eventos en este mes con el filtro actual.
-              </p>
-            ) : (
-              monthEvents.map((ev) => {
-                const past = isPastEvent(ev, todayIso);
+            {/* Página izquierda: Lunes a Jueves */}
+            <div className="p-5 sm:p-7 lg:pr-10 space-y-5 border-b lg:border-b-0 lg:border-r border-slate-200/80">
+              {weekDays.slice(0, 4).map((d) => {
+                const isToday = d.iso === todayIso;
                 return (
                   <div
-                    key={`${ev.source}-${ev.id}`}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border p-3.5 ${
-                      past
-                        ? 'bg-slate-50/70 border-slate-200/60 text-slate-500'
-                        : 'bg-slate-50 border-slate-200/70'
-                    }`}
+                    key={d.iso}
+                    className="pb-4 border-b border-dashed border-slate-200 last:border-b-0 last:pb-0 space-y-2.5"
                   >
-                    <button
-                      type="button"
-                      onClick={() => setSelectedEvent(ev)}
-                      className="text-left flex-1"
-                    >
-                      <div className={`text-xs font-bold ${past ? 'text-slate-400' : 'text-pastoral'}`}>
-                        {past ? 'Pasado · ' : ''}
-                        {formatHumanDate(ev.date)}
-                        {ev.endDate && ev.endDate > ev.date
-                          ? ` al ${formatHumanDate(ev.endDate)}`
-                          : ''}{' '}
-                        · {ev.startTime || '09:00'} · {ev.plantel} ·{' '}
-                        {ev.visibility === 'publico' ? 'Público' : 'Interno'}
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectDateAndSync(d.iso);
+                          setViewMode('day');
+                        }}
+                        className="flex items-center gap-2.5 group text-left"
+                      >
+                        <span
+                          className={`text-xl font-black w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                            isToday
+                              ? 'bg-rose-500 text-white ring-4 ring-rose-100'
+                              : d.iso === selectedDateIso
+                              ? 'bg-pastoral text-white'
+                              : 'bg-white border border-slate-200 text-slate-800 group-hover:border-pastoral'
+                          }`}
+                        >
+                          {d.day}
+                        </span>
+                        <div>
+                          <div className="text-sm font-black text-slate-900 group-hover:text-pastoral">
+                            {d.weekday}
+                          </div>
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {d.monthName}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openNew(d.iso)}
+                        className="h-7 w-7 rounded-full bg-white hover:bg-pastoral hover:text-white border border-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                        title={`Agregar evento el ${d.weekday} ${d.day}`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {d.events.length === 0 ? (
+                      <div className="pl-11 text-xs italic text-slate-400 py-1 border-b border-slate-100">
+                        Sin actividades agendadas
                       </div>
-                      <div className={`font-extrabold text-sm ${past ? 'text-slate-500' : 'text-slate-900'}`}>
-                        {ev.title}
+                    ) : (
+                      <div className="pl-2 sm:pl-11 space-y-1.5">
+                        {d.events.map((ev) => {
+                          const tactile = getTactileStyle(ev.plantel);
+                          const past = isPastEvent(ev, todayIso);
+                          return (
+                            <button
+                              key={`${ev.source}-${ev.id}`}
+                              type="button"
+                              onClick={() => setSelectedEvent(ev)}
+                              className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
+                                past
+                                  ? 'bg-slate-100/70 border-slate-200/70 text-slate-400'
+                                  : `${tactile.noteChip} hover:shadow-xs`
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-[11px] font-black shrink-0 opacity-80">
+                                  {ev.startTime || '09:00'}
+                                </span>
+                                <span className="text-xs font-extrabold truncate">
+                                  {ev.visibility === 'interno' ? '🔒 ' : ''}
+                                  {ev.title}
+                                </span>
+                              </div>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-700 shrink-0`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    PLANTEL_DOT_COLORS[ev.plantel] || 'bg-amber-500'
+                                  }`}
+                                />
+                                {ev.plantel}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
-                    </button>
-                    <CalendarExportMenu event={ev} compact onToast={onToast} />
+                    )}
                   </div>
                 );
-              })
-            )}
+              })}
+            </div>
+
+            {/* Página derecha: Viernes a Domingo + Progreso semanal */}
+            <div className="p-5 sm:p-7 lg:pl-10 flex flex-col justify-between gap-6">
+              <div className="space-y-5">
+                {weekDays.slice(4, 7).map((d) => {
+                  const isToday = d.iso === todayIso;
+                  return (
+                    <div
+                      key={d.iso}
+                      className="pb-4 border-b border-dashed border-slate-200 last:border-b-0 last:pb-0 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectDateAndSync(d.iso);
+                            setViewMode('day');
+                          }}
+                          className="flex items-center gap-2.5 group text-left"
+                        >
+                          <span
+                            className={`text-xl font-black w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                              isToday
+                                ? 'bg-rose-500 text-white ring-4 ring-rose-100'
+                                : d.iso === selectedDateIso
+                                ? 'bg-pastoral text-white'
+                                : d.isWeekend
+                                ? 'bg-rose-50 border border-rose-200 text-rose-600'
+                                : 'bg-white border border-slate-200 text-slate-800 group-hover:border-pastoral'
+                            }`}
+                          >
+                            {d.day}
+                          </span>
+                          <div>
+                            <div
+                              className={`text-sm font-black group-hover:text-pastoral ${
+                                d.isWeekend ? 'text-rose-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {d.weekday}
+                            </div>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              {d.monthName}
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openNew(d.iso)}
+                          className="h-7 w-7 rounded-full bg-white hover:bg-pastoral hover:text-white border border-slate-200 text-slate-500 flex items-center justify-center transition-colors"
+                          title={`Agregar evento el ${d.weekday} ${d.day}`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {d.events.length === 0 ? (
+                        <div className="pl-11 text-xs italic text-slate-400 py-1 border-b border-slate-100">
+                          Sin actividades agendadas
+                        </div>
+                      ) : (
+                        <div className="pl-2 sm:pl-11 space-y-1.5">
+                          {d.events.map((ev) => {
+                            const tactile = getTactileStyle(ev.plantel);
+                            const past = isPastEvent(ev, todayIso);
+                            return (
+                              <button
+                                key={`${ev.source}-${ev.id}`}
+                                type="button"
+                                onClick={() => setSelectedEvent(ev)}
+                                className={`w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-all ${
+                                  past
+                                    ? 'bg-slate-100/70 border-slate-200/70 text-slate-400'
+                                    : `${tactile.noteChip} hover:shadow-xs`
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-[11px] font-black shrink-0 opacity-80">
+                                    {ev.startTime || '09:00'}
+                                  </span>
+                                  <span className="text-xs font-extrabold truncate">
+                                    {ev.visibility === 'interno' ? '🔒 ' : ''}
+                                    {ev.title}
+                                  </span>
+                                </div>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-700 shrink-0">
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      PLANTEL_DOT_COLORS[ev.plantel] || 'bg-amber-500'
+                                    }`}
+                                  />
+                                  {ev.plantel}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Anillo de progreso / resumen semanal estilo libreta */}
+              <div className="rounded-2xl bg-white border border-slate-200/90 p-4 flex items-center justify-between gap-4 shadow-2xs">
+                <div>
+                  <div className="text-xs font-black text-slate-900">Resumen de la semana</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {weekStats.doneOrPast} de {weekStats.total} actividad(es) transcurrida(s)
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div
+                    className="h-12 w-12 rounded-full flex items-center justify-center text-xs font-black text-pastoral-deep"
+                    style={{
+                      background: `conic-gradient(#FBB03B ${weekStats.pct * 3.6}deg, #E2E8F0 0deg)`,
+                    }}
+                  >
+                    <div className="h-9 w-9 rounded-full bg-white flex items-center justify-center">
+                      {weekStats.pct}%
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* VISTA 4: DÍA (AGENDA PROTAGONISTA CRONOLÓGICA) */
+        <div className="space-y-5">
+          {/* Cabecera del día seleccionado */}
+          <div className="rounded-[2rem] bg-gradient-to-r from-[#1A235A] via-[#2B3890] to-[#3B4EC0] text-white p-5 sm:p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-16 rounded-3xl bg-white text-pastoral-deep flex flex-col items-center justify-center shadow-lg shrink-0">
+                <span className="text-3xl font-black leading-none">{selectedDateMeta.day}</span>
+                <span className="text-[10px] font-black uppercase text-pastoral">
+                  {selectedDateMeta.monthName.slice(0, 3)}
+                </span>
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-widest text-pastoral-gold">
+                    Agenda del Día
+                  </span>
+                  {selectedDateIso === todayIso && (
+                    <span className="rounded-full bg-rose-500 text-white px-2.5 py-0.5 text-[10px] font-black uppercase">
+                      Hoy
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black leading-tight mt-0.5">
+                  {selectedDateMeta.weekday}, {formatHumanDate(selectedDateIso)}
+                </h2>
+                <p className="text-xs text-blue-100 mt-0.5">
+                  {selectedDayEvents.length} actividad(es) programadas para esta jornada
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="inline-flex items-center gap-1 rounded-2xl bg-white/10 border border-white/15 p-1">
+                <button
+                  type="button"
+                  onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, -1))}
+                  className="h-8 w-8 rounded-xl hover:bg-white/20 flex items-center justify-center"
+                  aria-label="Día anterior"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={goToToday}
+                  className="rounded-xl bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-extrabold"
+                >
+                  Hoy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectDateAndSync(shiftIsoDate(selectedDateIso, 1))}
+                  className="h-8 w-8 rounded-xl hover:bg-white/20 flex items-center justify-center"
+                  aria-label="Día siguiente"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => openNew(selectedDateIso)}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-pastoral-gold hover:bg-amber-400 text-pastoral-deep px-4 py-2.5 text-xs font-black shadow-sm transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Agendar este día</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Timeline de eventos del día */}
+            <div className="lg:col-span-8 space-y-3">
+              {selectedDayEvents.length === 0 ? (
+                <div className="rounded-3xl bg-[#FCFBF8] border border-dashed border-slate-300 p-10 text-center space-y-3">
+                  <CalendarClock className="h-10 w-10 text-slate-300 mx-auto" />
+                  <h3 className="text-base font-extrabold text-slate-800">
+                    Jornada libre en el calendario
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    No hay eventos registrados para el {formatHumanDate(selectedDateIso)} con los
+                    filtros actuales.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openNew(selectedDateIso)}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2.5 text-xs font-extrabold"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Agregar evento este día</span>
+                  </button>
+                </div>
+              ) : (
+                selectedDayEvents.map((ev) => {
+                  const isQuick = ev.source === 'quick';
+                  const rawQuick = isQuick ? quickEvents.find((q) => q.id === ev.id) : null;
+                  const tactile = getTactileStyle(ev.plantel);
+                  return (
+                    <article
+                      key={`${ev.source}-${ev.id}`}
+                      className={`rounded-3xl border p-5 shadow-card space-y-3 ${tactile.card}`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-black text-pastoral-deep">
+                              <Clock className="h-3.5 w-3.5 text-pastoral-cyan" />
+                              {ev.startTime || '09:00'}
+                              {ev.endTime ? ` – ${ev.endTime}` : ''}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                              }`}
+                            >
+                              {ev.plantel}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                ev.visibility === 'publico'
+                                  ? 'bg-emerald-100/80 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                              }`}
+                            >
+                              {ev.visibility === 'publico' ? (
+                                <>
+                                  <Eye className="h-3 w-3" /> Público
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3 w-3" /> Interno
+                                </>
+                              )}
+                            </span>
+                          </div>
+
+                          <h3 className="text-lg font-black text-slate-900">{ev.title}</h3>
+                          {ev.description && (
+                            <p className="text-xs sm:text-sm text-slate-600">{ev.description}</p>
+                          )}
+                          {ev.location && (
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 pt-0.5">
+                              <MapPin className="h-3.5 w-3.5 text-pastoral-red" />
+                              <span>{ev.location}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center gap-2">
+                        {isQuick && onCreateCartaFromEvent && (
+                          <button
+                            type="button"
+                            onClick={() => onCreateCartaFromEvent(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-pastoral text-pastoral hover:text-white border border-pastoral/20 px-3 py-1.5 text-xs font-extrabold transition-colors"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>Crear Carta</span>
+                          </button>
+                        )}
+                        {!isQuick && onOpenLinkedCarta && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenLinkedCarta(ev.cartaId)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3 py-1.5 text-xs font-extrabold"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            <span>Ver / Editar Carta</span>
+                          </button>
+                        )}
+                        {onOpenRegistration && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRegistration(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-teal-50 border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
+                          >
+                            <UserPlus className="h-3.5 w-3.5 text-teal-700" />
+                            <span>Inscripción</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenEvaluation && onOpenEvaluation(ev)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
+                        >
+                          <ClipboardCheck className="h-3.5 w-3.5 text-pastoral" />
+                          <span>Evaluación</span>
+                        </button>
+                        {onDeriveTask && (
+                          <button
+                            type="button"
+                            onClick={() => onDeriveTask(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 px-3 py-1.5 text-xs font-bold"
+                          >
+                            <CheckSquare className="h-3.5 w-3.5" />
+                            <span>Derivar pendiente</span>
+                          </button>
+                        )}
+                        <CalendarExportMenu event={ev} compact onToast={onToast} />
+                        {isQuick && rawQuick && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(rawQuick)}
+                            className="ml-auto inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>Editar</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Columna derecha: Mini calendario selector de días del mes */}
+            <div className="lg:col-span-4 rounded-3xl bg-[#FCFBF8] border border-slate-200 p-4 shadow-card space-y-3 lg:sticky lg:top-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-pastoral-deep">
+                  {MONTH_NAMES[monthCursor.month]} {monthCursor.year}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(-1)}
+                    className="h-7 w-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600"
+                    aria-label="Mes anterior"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shiftMonth(1)}
+                    className="h-7 w-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-600"
+                    aria-label="Mes siguiente"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-400">
+                {WEEKDAYS_MON.map((w) => (
+                  <div key={w}>{w.slice(0, 1)}</div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1">
+                {calendarDays.map((cell, idx) =>
+                  !cell ? (
+                    <div key={`mini-empty-${idx}`} className="h-8" />
+                  ) : (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      onClick={() => selectDateAndSync(cell.iso)}
+                      className={`relative h-8 rounded-xl text-xs font-bold flex items-center justify-center transition-all ${
+                        cell.iso === selectedDateIso
+                          ? 'bg-pastoral text-white shadow-xs'
+                          : cell.iso === todayIso
+                          ? 'bg-rose-100 text-rose-700 font-black'
+                          : cell.events.length > 0
+                          ? 'bg-amber-50 text-pastoral-deep hover:bg-amber-100'
+                          : 'text-slate-600 hover:bg-white'
+                      }`}
+                    >
+                      <span>{cell.day}</span>
+                      {cell.events.length > 0 && cell.iso !== selectedDateIso && (
+                        <span className="absolute bottom-1 h-1 w-1 rounded-full bg-pastoral" />
+                      )}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

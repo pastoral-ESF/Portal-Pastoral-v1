@@ -78,7 +78,7 @@ export function PublicHeader({ activeTab, onSelectTab, onOpenBackstage, backstag
           })}
         </nav>
 
-        {/* Accesos rápidos: Mis Pases + Administración Pastoral */}
+        {/* Acceso rápido: Mis Pases (y regreso solo si ya existe sesión iniciada) */}
         <div className="flex items-center gap-2 shrink-0">
           <a
             href="#mis-pases"
@@ -88,18 +88,18 @@ export function PublicHeader({ activeTab, onSelectTab, onOpenBackstage, backstag
             <QrCode className="h-3.5 w-3.5" />
             <span>Mis Pases</span>
           </a>
-          <button
-            type="button"
-            onClick={onOpenBackstage}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-2 text-xs font-bold border border-pastoral/25 bg-pastoral/5 text-pastoral-deep hover:bg-pastoral hover:text-white transition-all shrink-0"
-            title="Ir a la Administración del Departamento de Pastoral"
-          >
-            <Lock className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {backstageRole ? 'Volver a Administración' : 'Iniciar Sesión'}
-            </span>
-            <span className="sm:hidden">{backstageRole ? 'Admin' : 'Entrar'}</span>
-          </button>
+          {backstageRole && (
+            <button
+              type="button"
+              onClick={onOpenBackstage}
+              className="inline-flex items-center gap-1.5 rounded-full px-3 sm:px-3.5 py-2 text-xs font-bold border border-pastoral/25 bg-pastoral/5 text-pastoral-deep hover:bg-pastoral hover:text-white transition-all shrink-0"
+              title="Volver a la Administración del Departamento de Pastoral"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Volver a Administración</span>
+              <span className="sm:hidden">Admin</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

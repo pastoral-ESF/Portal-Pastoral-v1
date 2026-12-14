@@ -102,10 +102,17 @@ function writeDb(db) {
   const normalized = normalizeDb(db);
   // Limpia cualquier campo `undefined` porque Firestore los rechaza en setDoc
   const safePayload = JSON.parse(JSON.stringify(normalized));
-  memoryDb = safePayload;
+  // Seguridad: nunca persistir `googleAutomationSecret` en el documento público `state_v1`
+  const cloudPortalSettings = { ...(safePayload.portalSettings || {}) };
+  delete cloudPortalSettings.googleAutomationSecret;
+  const cloudPayload = {
+    ...safePayload,
+    portalSettings: cloudPortalSettings,
+  };
+  memoryDb = cloudPayload;
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(safePayload));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudPayload));
   } catch (error) {
     console.error('Error al guardar en localStorage:', error);
   }
@@ -113,17 +120,17 @@ function writeDb(db) {
   // Sincronización automática en la nube cuando Firebase está configurado
   if (isFirebaseConfigured && firestoreDb) {
     const ref = doc(firestoreDb, ...FIRESTORE_DOC_PATH);
-    const isSharded = Boolean(safePayload.portalSettings?.shardedCollectionsReady);
+    const isSharded = Boolean(cloudPayload.portalSettings?.shardedCollectionsReady);
     if (isSharded) {
       Object.keys(SHARDED_COLLECTION_MAP).forEach((key) => {
         portalCollectionsService
-          .syncCollectionDelta(key, prevDb?.[key] || [], safePayload[key] || [])
+          .syncCollectionDelta(key, prevDb?.[key] || [], cloudPayload[key] || [])
           .catch((err) => {
             console.warn(`No se pudo sincronizar colección ${key}:`, err);
           });
       });
       const slimPayload = {
-        ...safePayload,
+        ...cloudPayload,
         cartasDescriptivas: [],
         quickEvents: [],
         tasks: [],
@@ -135,7 +142,7 @@ function writeDb(db) {
         console.warn('No se pudo sincronizar state_v1 aligerado:', err);
       });
     } else {
-      setDoc(ref, { ...safePayload, _syncedAt: new Date().toISOString() }, { merge: true }).catch(
+      setDoc(ref, { ...cloudPayload, _syncedAt: new Date().toISOString() }, { merge: true }).catch(
         (err) => {
           console.warn('No se pudo sincronizar con Firestore (se mantiene en local):', err);
         }
@@ -143,7 +150,7 @@ function writeDb(db) {
     }
   }
 
-  return safePayload;
+  return cloudPayload;
 }
 
 function generateId(prefix) {

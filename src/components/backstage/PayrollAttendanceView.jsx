@@ -330,7 +330,7 @@ export function PayrollAttendanceView({
       setConfigOpen(true);
       return;
     }
-    if (!automationService.isConfigured(portalSettings)) {
+    if (!automationService.isStaffConfigured(portalSettings)) {
       onToast?.('Configura primero Google Apps Script en Administración → Automatización.', 'error');
       return;
     }

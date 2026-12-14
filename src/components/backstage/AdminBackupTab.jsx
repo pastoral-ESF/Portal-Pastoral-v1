@@ -19,6 +19,7 @@ import {
   Code2,
   ChevronDown,
   ChevronUp,
+  KeyRound,
 } from 'lucide-react';
 import { APPS_SCRIPT_GEMINI_SNIPPET } from '../../services/automationService';
 import {
@@ -32,10 +33,17 @@ export function AdminBackupTab({
   portalSettings,
   driveUrl,
   setDriveUrl,
+  showUrl,
+  setShowUrl,
   driveSecret,
   setDriveSecret,
+  publicMailerSecret,
+  setPublicMailerSecret,
   showSecret,
   setShowSecret,
+  showPublicSecret,
+  setShowPublicSecret,
+  onGenerateStrongSecret,
   autoBackupOnApprove,
   setAutoBackupOnApprove,
   autoEmailOnApprove,
@@ -129,33 +137,60 @@ export function AdminBackupTab({
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="md:col-span-2 space-y-1.5">
+        <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] sm:text-xs text-emerald-950">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+          <div>
+            <strong>Almacenamiento privado activo:</strong> tu <code>SECRET_KEY</code> se guarda en{' '}
+            <code>portalPrivate/automation</code> (inaccesible al público). Puedes separar una clave
+            pública limitada únicamente para confirmaciones de inscripción y avisos de puerta.
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
             <label className="block text-xs font-extrabold text-slate-700 uppercase">
               URL de la Aplicación Web (termina en /exec)
             </label>
             <div className="relative">
               <Link2 className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="url"
+                type={showUrl ? 'url' : 'password'}
                 value={driveUrl}
                 onChange={(e) => setDriveUrl(e.target.value)}
-                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-9 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
+              <button
+                type="button"
+                onClick={() => setShowUrl?.((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                title={showUrl ? 'Ocultar URL' : 'Mostrar URL'}
+              >
+                {showUrl ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-extrabold text-slate-700 uppercase">
-              Clave secreta (SECRET_KEY)
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                Clave privada equipo (SECRET_KEY)
+              </label>
+              <button
+                type="button"
+                onClick={() => onGenerateStrongSecret?.('admin')}
+                className="inline-flex items-center gap-1 text-[10px] font-extrabold text-indigo-700 hover:text-indigo-900"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>Generar clave fuerte</span>
+              </button>
+            </div>
             <div className="relative">
               <input
                 type={showSecret ? 'text' : 'password'}
                 value={driveSecret}
                 onChange={(e) => setDriveSecret(e.target.value)}
-                placeholder="ESFER-Pastoral-2026"
+                placeholder="Clave secreta privada de 36+ caracteres"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-9 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-pastoral/25 focus:border-pastoral focus:bg-white"
               />
               <button
@@ -167,6 +202,44 @@ export function AdminBackupTab({
                 {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="md:col-span-2 space-y-1.5 rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                Clave pública limitada (PUBLIC_MAILER_KEY · opcional recomendada)
+              </label>
+              <button
+                type="button"
+                onClick={() => onGenerateStrongSecret?.('public')}
+                className="inline-flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 hover:text-emerald-900"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>Generar clave pública</span>
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showPublicSecret ? 'text' : 'password'}
+                value={publicMailerSecret || ''}
+                onChange={(e) => setPublicMailerSecret?.(e.target.value)}
+                placeholder="Solo permite enviar confirmaciones públicas (nunca Gemini, nómina ni Drive)"
+                className="w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPublicSecret?.((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                title={showPublicSecret ? 'Ocultar clave' : 'Mostrar clave'}
+              >
+                {showPublicSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Si la dejas vacía, los formularios públicos no usarán tu <code>SECRET_KEY</code> privada.
+              Al configurarla aquí y en <code>Code.gs</code>, los papás reciben sus correos sin exponer
+              tu clave principal ni Gemini.
+            </p>
           </div>
         </div>
 

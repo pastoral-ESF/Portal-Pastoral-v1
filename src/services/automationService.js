@@ -260,15 +260,25 @@ function getInlineLogos() {
   return cachedLogosPromise;
 }
 
+const PUBLIC_APPS_SCRIPT_ACTIONS = new Set(['sendRegistrationConfirmation']);
+
 async function callAppsScript(config, action, extraPayload = {}) {
   const url = String(config?.googleAutomationUrl || '').trim();
-  const secret = String(config?.googleAutomationSecret || '').trim();
+  const adminSecret = String(config?.googleAutomationSecret || '').trim();
+  const publicSecret = String(config?.googlePublicMailerSecret || '').trim();
+  const secret = PUBLIC_APPS_SCRIPT_ACTIONS.has(action)
+    ? publicSecret || adminSecret
+    : adminSecret;
 
   if (!url) {
     throw new Error('Primero configura la URL de la Aplicación Web de Google Apps Script.');
   }
   if (!secret) {
-    throw new Error('Falta ingresar la clave secreta (SECRET_KEY).');
+    throw new Error(
+      PUBLIC_APPS_SCRIPT_ACTIONS.has(action)
+        ? 'Falta configurar la clave pública de envío de correos.'
+        : 'Falta ingresar la clave secreta privada del equipo (SECRET_KEY).'
+    );
   }
 
   // Usar text/plain evita el preflight CORS (OPTIONS) en Google Apps Script
@@ -312,6 +322,14 @@ function enrichCartaWithCatalogs(carta) {
 
 export const automationService = {
   isConfigured(portalSettings) {
+    return Boolean(
+      String(portalSettings?.googleAutomationUrl || '').trim() &&
+        (String(portalSettings?.googleAutomationSecret || '').trim() ||
+          String(portalSettings?.googlePublicMailerSecret || '').trim())
+    );
+  },
+
+  isStaffConfigured(portalSettings) {
     return Boolean(
       String(portalSettings?.googleAutomationUrl || '').trim() &&
         String(portalSettings?.googleAutomationSecret || '').trim()

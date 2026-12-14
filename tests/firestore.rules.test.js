@@ -531,4 +531,36 @@ describe('Firestore Security Rules - Portal Pastoral ESFER', () => {
       await assertSucceeds(deleteDoc(doc(anim, col, 'doc-1')));
     }
   });
+
+  it('13. portalPrivate: sin sesión o sin perfil no lee ni escribe; animador/auxiliar solo lee; coordinador/sdb administra', async () => {
+    const anon = testEnv.unauthenticatedContext().firestore();
+    const noProfile = testEnv
+      .authenticatedContext('uid-unknown', { email: 'intruso@gmail.com' })
+      .firestore();
+    const anim = testEnv
+      .authenticatedContext('uid-anim-existing', { email: 'animador.activo@esfer.test' })
+      .firestore();
+    const aux = testEnv
+      .authenticatedContext('uid-aux', { email: 'aux@esfer.test' })
+      .firestore();
+    const coord = testEnv
+      .authenticatedContext('uid-coord', { email: 'coord@esfer.test' })
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(doc(coord, 'portalPrivate', 'automation'), {
+        googleAutomationUrl: 'https://script.google.com/macros/s/test/exec',
+        googleAutomationSecret: 'super-secret-key',
+      })
+    );
+    await assertSucceeds(getDoc(doc(anim, 'portalPrivate', 'automation')));
+    await assertSucceeds(getDoc(doc(aux, 'portalPrivate', 'automation')));
+
+    await assertFails(getDoc(doc(anon, 'portalPrivate', 'automation')));
+    await assertFails(getDocs(collection(anon, 'portalPrivate')));
+    await assertFails(getDoc(doc(noProfile, 'portalPrivate', 'automation')));
+    await assertFails(setDoc(doc(anon, 'portalPrivate', 'automation'), { a: 1 }));
+    await assertFails(setDoc(doc(anim, 'portalPrivate', 'automation'), { a: 1 }));
+    await assertFails(setDoc(doc(aux, 'portalPrivate', 'automation'), { a: 1 }));
+  });
 });

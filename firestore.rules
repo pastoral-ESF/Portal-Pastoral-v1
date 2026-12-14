@@ -82,6 +82,14 @@ service cloud.firestore {
       allow write: if isStaff();
     }
 
+    // Configuración privada de automatización (URL y clave secreta de Apps Script)
+    // Nunca accesible sin sesión; lectura para todo el personal con perfil (isStaff),
+    // escritura exclusiva de SDB y Coordinación (isAdmin).
+    match /portalPrivate/{docId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
     // Colecciones separadas de estado del portal (evita el límite de 1 MB en state_v1)
     match /portalCartas/{docId} {
       allow read: if true;

@@ -70,7 +70,7 @@ export function MjsAiAssistantModal({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [manualJsonText, setManualJsonText] = useState('');
 
-  const appsScriptConfigured = automationService.isConfigured(portalSettings);
+  const appsScriptConfigured = automationService.isStaffConfigured(portalSettings);
 
   useEffect(() => {
     if (!open) return;

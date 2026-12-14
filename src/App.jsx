@@ -6,6 +6,7 @@ import { biometricLockService, BIOMETRIC_AUTO_LOCK_MS } from './services/biometr
 import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
 import { automationService } from './services/automationService';
+import { automationConfigService } from './services/automationConfigService';
 import { publicInboxService } from './services/publicInboxService';
 import { buildQrImageUrl } from './services/evaluationService';
 import { ToastContainer } from './components/common/ToastContainer';
@@ -59,6 +60,7 @@ export default function App() {
   const [cycleWizardOpen, setCycleWizardOpen] = useState(false);
   const [printJob, setPrintJob] = useState(null); // { type: 'carta' | 'plantaFisica', data }
   const [toasts, setToasts] = useState([]);
+  const [privateAutomation, setPrivateAutomation] = useState({});
   const [biometricLocked, setBiometricLocked] = useState(false);
   const passwordAuthJustCompletedRef = useRef(false);
   const currentUserRef = useRef(null);
@@ -169,6 +171,47 @@ export default function App() {
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const effectivePortalSettings = useMemo(() => {
+    const base = db.portalSettings || {};
+    if (!currentUser || currentUser.role === ROLES.SIN_ACCESO) return base;
+    return {
+      ...base,
+      ...(privateAutomation?.googleAutomationUrl
+        ? { googleAutomationUrl: privateAutomation.googleAutomationUrl }
+        : {}),
+      ...(privateAutomation?.googleAutomationSecret
+        ? { googleAutomationSecret: privateAutomation.googleAutomationSecret }
+        : {}),
+      ...(privateAutomation?.googlePublicMailerSecret
+        ? { googlePublicMailerSecret: privateAutomation.googlePublicMailerSecret }
+        : {}),
+    };
+  }, [db.portalSettings, currentUser, privateAutomation]);
+
+  useEffect(() => {
+    if (!currentUser || currentUser.role === ROLES.SIN_ACCESO) {
+      setPrivateAutomation({});
+      return undefined;
+    }
+    return automationConfigService.subscribe(setPrivateAutomation);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!isFullAdmin || !db?.portalSettings?.googleAutomationSecret) return;
+    automationConfigService
+      .savePrivateConfig({
+        googleAutomationUrl:
+          privateAutomation?.googleAutomationUrl || db.portalSettings?.googleAutomationUrl || '',
+        googleAutomationSecret:
+          privateAutomation?.googleAutomationSecret || db.portalSettings.googleAutomationSecret,
+        googlePublicMailerSecret:
+          privateAutomation?.googlePublicMailerSecret ||
+          db.portalSettings?.googlePublicMailerSecret ||
+          '',
+      })
+      .catch(() => {});
+  }, [isFullAdmin, db?.portalSettings, privateAutomation]);
 
   const publicEvents = useMemo(
     () => buildUnifiedCalendarEvents(db, { onlyPublic: true }),
@@ -568,7 +611,34 @@ export default function App() {
   };
 
   const handleSavePortalSettings = (settings) => {
-    const updated = storageService.savePortalSettings(settings);
+    const { googleAutomationSecret, ...publicSafeSettings } = settings || {};
+
+    if (
+      isFullAdmin &&
+      (typeof googleAutomationSecret === 'string' ||
+        typeof publicSafeSettings.googleAutomationUrl === 'string' ||
+        typeof publicSafeSettings.googlePublicMailerSecret === 'string')
+    ) {
+      automationConfigService
+        .savePrivateConfig({
+          googleAutomationUrl:
+            publicSafeSettings.googleAutomationUrl ??
+            privateAutomation?.googleAutomationUrl ??
+            db.portalSettings?.googleAutomationUrl ??
+            '',
+          googleAutomationSecret:
+            googleAutomationSecret ?? privateAutomation?.googleAutomationSecret ?? '',
+          googlePublicMailerSecret:
+            publicSafeSettings.googlePublicMailerSecret ??
+            privateAutomation?.googlePublicMailerSecret ??
+            db.portalSettings?.googlePublicMailerSecret ??
+            '',
+        })
+        .then((savedPrivate) => setPrivateAutomation(savedPrivate))
+        .catch(() => {});
+    }
+
+    const updated = storageService.savePortalSettings(publicSafeSettings);
     setDb(updated);
     addToast('Configuración general del Portal Público actualizada');
   };
@@ -607,13 +677,13 @@ export default function App() {
 
   const handleBackupCartaToDrive = async (carta) => {
     if (!carta) return;
-    if (!automationService.isConfigured(db.portalSettings)) {
+    if (!automationService.isStaffConfigured(effectivePortalSettings)) {
       addToast('Configura primero Google Drive en Gestión → Avisos y Buzón → Respaldo', 'info');
       return;
     }
     try {
       addToast(`Respaldando "${carta.name}" en Google Drive...`, 'info');
-      const res = await automationService.backupCartaPdf(db.portalSettings, carta);
+      const res = await automationService.backupCartaPdf(effectivePortalSettings, carta);
       recordAudit(
         'Carta Descriptiva',
         'Respaldó en Drive',
@@ -637,12 +707,12 @@ export default function App() {
     { recipients = '', plantaRecipients = '', customMessage = '' } = {}
   ) => {
     if (!carta) return;
-    if (!automationService.isConfigured(db.portalSettings)) {
+    if (!automationService.isStaffConfigured(effectivePortalSettings)) {
       addToast('Configura primero Google Apps Script en Gestión → Avisos y Buzón → Respaldo', 'info');
       return;
     }
     try {
-      const res = await automationService.sendCartaEmail(db.portalSettings, carta, {
+      const res = await automationService.sendCartaEmail(effectivePortalSettings, carta, {
         recipients,
         plantaRecipients,
         customMessage,
@@ -676,10 +746,10 @@ export default function App() {
     addToast(`Carta Descriptiva aprobada por ${approver}`);
 
     const approvedCarta = (updated.cartasDescriptivas || []).find((c) => c.id === id) || target;
-    if (approvedCarta && automationService.isConfigured(db.portalSettings)) {
-      if (db.portalSettings?.autoBackupCartaOnApprove !== false) {
+    if (approvedCarta && automationService.isStaffConfigured(effectivePortalSettings)) {
+      if (effectivePortalSettings?.autoBackupCartaOnApprove !== false) {
         automationService
-          .backupCartaPdf(db.portalSettings, approvedCarta)
+          .backupCartaPdf(effectivePortalSettings, approvedCarta)
           .then((res) => {
             addToast(
               res.plantaFileName
@@ -693,22 +763,22 @@ export default function App() {
           });
       }
 
-      if (db.portalSettings?.autoEmailCartaOnApprove) {
+      if (effectivePortalSettings?.autoEmailCartaOnApprove) {
         const pKey =
           approvedCarta.plantel === 'Otro' && approvedCarta.customPlantel
             ? 'General'
             : approvedCarta.plantel || 'General';
         const recipients = [
-          db.portalSettings?.plantelNotificationEmails?.[pKey] || '',
-          db.portalSettings?.reminderTeamEmails || '',
+          effectivePortalSettings?.plantelNotificationEmails?.[pKey] || '',
+          effectivePortalSettings?.reminderTeamEmails || '',
         ]
           .map((s) => String(s || '').trim())
           .filter(Boolean)
           .join(', ');
-        const plantaRecipients = db.portalSettings?.plantaFisicaEmails?.[pKey] || '';
+        const plantaRecipients = effectivePortalSettings?.plantaFisicaEmails?.[pKey] || '';
         if (recipients || plantaRecipients) {
           automationService
-            .sendCartaEmail(db.portalSettings, approvedCarta, {
+            .sendCartaEmail(effectivePortalSettings, approvedCarta, {
               recipients,
               plantaRecipients,
               customMessage: `Carta Descriptiva aprobada por ${approver}.`,
@@ -1197,7 +1267,7 @@ export default function App() {
                 isFullAdmin={isFullAdmin}
                 isCoordinatorOnly={isCoordinatorOnly}
                 auxPlantel={auxPlantel}
-                db={db}
+                db={{ ...db, portalSettings: effectivePortalSettings }}
                 scopedCartas={scopedCartas}
                 scopedUnifiedEvents={scopedUnifiedEvents}
                 scopedQuickEvents={scopedQuickEvents}
@@ -1215,7 +1285,7 @@ export default function App() {
                 setRegistrationCenterEventId={setRegistrationCenterEventId}
                 hasPendingNotionImport={hasPendingNotionImport}
                 handlers={backstageHandlers}
-                automationConfigured={automationService.isConfigured(db.portalSettings)}
+                automationConfigured={automationService.isStaffConfigured(effectivePortalSettings)}
                 onToast={addToast}
               />
             ))}

@@ -8,6 +8,7 @@ import { mjsDirectoryService } from '../../services/mjsDirectoryService';
 import { mjsStudyService } from '../../services/mjsStudyService';
 import { mjsSessionService } from '../../services/mjsSessionService';
 import { automationService } from '../../services/automationService';
+import { generateStrongSecret } from '../../services/automationConfigService';
 import { storageService } from '../../services/storageService';
 import {
   DIRECTORY_PLANTELES,
@@ -58,7 +59,10 @@ export function AdminPanelView({
   // Configuración de Respaldo Automático en Google Drive (Apps Script)
   const [driveUrl, setDriveUrl] = useState(() => portalSettings?.googleAutomationUrl || '');
   const [driveSecret, setDriveSecret] = useState(
-    () => portalSettings?.googleAutomationSecret || 'ESFER-Pastoral-2026'
+    () => portalSettings?.googleAutomationSecret || ''
+  );
+  const [publicMailerSecret, setPublicMailerSecret] = useState(
+    () => portalSettings?.googlePublicMailerSecret || ''
   );
   const [autoBackupOnApprove, setAutoBackupOnApprove] = useState(
     () => portalSettings?.autoBackupCartaOnApprove !== false
@@ -88,7 +92,9 @@ export function AdminPanelView({
         General: '',
       }
   );
+  const [showUrl, setShowUrl] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
+  const [showPublicSecret, setShowPublicSecret] = useState(false);
   const [testingDrive, setTestingDrive] = useState(false);
   const [backingUpDrive, setBackingUpDrive] = useState(false);
   const [testingReminder, setTestingReminder] = useState(''); // '' | 'weekly' | 'upcoming'
@@ -100,6 +106,9 @@ export function AdminPanelView({
     }
     if (portalSettings?.googleAutomationSecret) {
       setDriveSecret(portalSettings.googleAutomationSecret);
+    }
+    if (portalSettings?.googlePublicMailerSecret) {
+      setPublicMailerSecret(portalSettings.googlePublicMailerSecret);
     }
     if (typeof portalSettings?.autoBackupCartaOnApprove === 'boolean') {
       setAutoBackupOnApprove(portalSettings.autoBackupCartaOnApprove);
@@ -155,6 +164,7 @@ export function AdminPanelView({
   const buildDriveConfig = () => ({
     googleAutomationUrl: driveUrl.trim(),
     googleAutomationSecret: driveSecret.trim(),
+    googlePublicMailerSecret: publicMailerSecret.trim(),
     autoBackupCartaOnApprove: autoBackupOnApprove,
     autoEmailCartaOnApprove: autoEmailOnApprove,
     autoEmailRegistrationConfirm: autoEmailRegConfirm,
@@ -163,6 +173,19 @@ export function AdminPanelView({
     plantelNotificationEmails: compilePlantelEmailsFromDirectory(plantelDirectory),
     plantaFisicaEmails,
   });
+
+  const handleGenerateStrongSecret = (kind) => {
+    const next = generateStrongSecret(36);
+    if (kind === 'public') {
+      setPublicMailerSecret(next);
+      setShowPublicSecret(true);
+      onToast?.('Clave pública limitada generada. Guarda configuración y pégala en Code.gs.', 'info');
+      return;
+    }
+    setDriveSecret(next);
+    setShowSecret(true);
+    onToast?.('Nueva SECRET_KEY fuerte generada. Guarda configuración y actualízala en Code.gs.', 'info');
+  };
 
   const handleTestReminder = async (kind) => {
     setTestingReminder(kind);
@@ -537,10 +560,17 @@ export function AdminPanelView({
           portalSettings={portalSettings}
           driveUrl={driveUrl}
           setDriveUrl={setDriveUrl}
+          showUrl={showUrl}
+          setShowUrl={setShowUrl}
           driveSecret={driveSecret}
           setDriveSecret={setDriveSecret}
+          publicMailerSecret={publicMailerSecret}
+          setPublicMailerSecret={setPublicMailerSecret}
           showSecret={showSecret}
           setShowSecret={setShowSecret}
+          showPublicSecret={showPublicSecret}
+          setShowPublicSecret={setShowPublicSecret}
+          onGenerateStrongSecret={handleGenerateStrongSecret}
           autoBackupOnApprove={autoBackupOnApprove}
           setAutoBackupOnApprove={setAutoBackupOnApprove}
           autoEmailOnApprove={autoEmailOnApprove}

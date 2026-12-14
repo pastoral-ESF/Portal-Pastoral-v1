@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarPlus,
   Edit3,
@@ -20,6 +21,8 @@ import {
   Search,
   UploadCloud,
   Plus,
+  Presentation,
+  X,
 } from 'lucide-react';
 import {
   PLANTELES,
@@ -29,6 +32,7 @@ import {
 } from '../../constants/config';
 import { CalendarExportMenu } from '../common/CalendarExportMenu';
 import { Modal } from '../common/Modal';
+import { LogoImage } from '../common/LogoImage';
 
 const MONTH_NAMES = [
   'Enero',
@@ -186,15 +190,43 @@ export function CalendarManagerView({
   const [showPastEvents, setShowPastEvents] = useState(false); // Por defecto oculta eventos pasados (se pueden ver en gris)
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(60);
-  const [viewMode, setViewMode] = useState('cards'); // 'cards' | 'month' | 'week' | 'day'
+  const [viewMode, setViewMode] = useState('month'); // 'month' | 'week' | 'day' | 'cards'
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [projectorOpen, setProjectorOpen] = useState(false);
+  const [projectorView, setProjectorView] = useState('month'); // 'month' | 'week' | 'day'
+  const [projectorFocusEvent, setProjectorFocusEvent] = useState(null);
   const [form, setForm] = useState(BLANK_EVENT);
   const [selectedDateIso, setSelectedDateIso] = useState(() => getLocalTodayIso());
   const [monthCursor, setMonthCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
+
+  useEffect(() => {
+    if (!projectorOpen) return undefined;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        if (projectorFocusEvent) {
+          setProjectorFocusEvent(null);
+        } else {
+          setProjectorOpen(false);
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = '';
+    };
+  }, [projectorOpen, projectorFocusEvent]);
+
+  const openProjector = () => {
+    setProjectorView(viewMode === 'week' || viewMode === 'day' ? viewMode : 'month');
+    setProjectorFocusEvent(null);
+    setProjectorOpen(true);
+  };
 
   const todayIso = getLocalTodayIso();
   const todayFormatted = new Date().toLocaleDateString('es-MX', {
@@ -445,72 +477,245 @@ export function CalendarManagerView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="inline-flex flex-wrap items-center gap-2 mb-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-pastoral-gold/20 border border-pastoral-gold/50 text-amber-950 px-3 py-1 text-xs font-extrabold capitalize">
-              <CalendarDays className="h-3.5 w-3.5 text-amber-700" />
-              <span>Hoy: {todayFormatted}</span>
-            </span>
+      {/* Encabezado unificado con selector de vistas, proyector, buscador y filtros */}
+      <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-card space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex flex-wrap items-center gap-2 mb-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-pastoral-gold/20 border border-pastoral-gold/50 text-amber-950 px-3 py-1 text-xs font-extrabold capitalize">
+                <CalendarDays className="h-3.5 w-3.5 text-amber-700" />
+                <span>Hoy: {todayFormatted}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  goToToday();
+                  setMonthFilter(currentMonthKey);
+                }}
+                className="rounded-full bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white px-2.5 py-1 text-[11px] font-bold transition-colors"
+              >
+                Ver mes actual
+              </button>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
+              Gestión de Calendarios por Plantel
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Administra eventos, visibilidad pública/interna y exportación `.ics` / Google Calendar.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Selector de 4 Vistas: Mes | Semana | Día | Tarjetas */}
+            <div className="inline-flex flex-wrap items-center bg-slate-100/90 border border-slate-200 rounded-2xl p-1 gap-0.5">
+              {[
+                { id: 'month', label: 'Mes', icon: CalendarDays },
+                { id: 'week', label: 'Semana', icon: BookOpen },
+                { id: 'day', label: 'Día', icon: CalendarClock },
+                { id: 'cards', label: 'Tarjetas', icon: LayoutGrid },
+              ].map((v) => {
+                const Icon = v.icon;
+                const active = viewMode === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setViewMode(v.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                      active
+                        ? 'bg-pastoral text-white shadow-sm'
+                        : 'text-slate-600 hover:text-pastoral hover:bg-white/80'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{v.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
-              onClick={() => {
-                goToToday();
-                setMonthFilter(currentMonthKey);
-              }}
-              className="rounded-full bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white px-2.5 py-1 text-[11px] font-bold transition-colors"
+              onClick={openProjector}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 font-extrabold text-xs px-3.5 py-2.5 transition-all shrink-0"
+              title="Abrir calendario en pantalla completa para proyectar en reunión"
             >
-              Ver mes actual
+              <Presentation className="h-4 w-4 text-pastoral" />
+              <span>Proyector</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openNew()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 shadow-sm transition-all shrink-0"
+            >
+              <CalendarPlus className="h-4 w-4" />
+              <span>Nuevo Evento</span>
             </button>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900">
-            Gestión de Calendarios por Plantel
-          </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Administra eventos rápidos (juntas, misas, recordatorios), visibilidad pública/interna y
-            exportación `.ics` / Google Calendar.
-          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Selector de 4 Vistas: Tarjetas | Mes | Semana | Día */}
-          <div className="inline-flex flex-wrap items-center bg-white border border-slate-200 rounded-2xl p-1 shadow-card gap-0.5">
-            {[
-              { id: 'cards', label: 'Tarjetas', icon: LayoutGrid },
-              { id: 'month', label: 'Mes', icon: CalendarDays },
-              { id: 'week', label: 'Semana', icon: BookOpen },
-              { id: 'day', label: 'Día', icon: CalendarClock },
-            ].map((v) => {
-              const Icon = v.icon;
-              const active = viewMode === v.id;
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setViewMode(v.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold transition-all ${
-                    active
-                      ? 'bg-pastoral text-white shadow-sm'
-                      : 'text-slate-600 hover:text-pastoral hover:bg-slate-50'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{v.label}</span>
-                </button>
-              );
-            })}
+        {/* Buscador y Filtros integrados dentro del encabezado */}
+        <div className="pt-3 border-t border-slate-100 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-5 relative">
+              <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setVisibleLimit(40);
+                }}
+                placeholder="Buscar evento por nombre, lugar o descripción..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:border-pastoral"
+              />
+            </div>
+
+            <div className="md:col-span-4">
+              <select
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value);
+                  setVisibleLimit(40);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
+              >
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'Todas' ? 'Categoría: Todas' : `Categoría: ${cat}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <select
+                value={visibilityFilter}
+                onChange={(e) => {
+                  setVisibilityFilter(e.target.value);
+                  setVisibleLimit(40);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
+              >
+                <option value="todos">Visibilidad: Todos ({filtered.length})</option>
+                <option value="publico">Solo Públicos</option>
+                <option value="interno">Solo Internos</option>
+              </select>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => openNew()}
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-4 py-2.5 shadow-sm transition-all shrink-0"
-          >
-            <CalendarPlus className="h-4 w-4" />
-            <span>Nuevo Evento Rápido</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {['Todos', ...PLANTELES].map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setPlantelFilter(p);
+                    setVisibleLimit(40);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                    plantelFilter === p
+                      ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-pastoral/40'
+                  }`}
+                >
+                  {p !== 'Todos' && (
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        plantelFilter === p ? 'bg-white' : PLANTEL_DOT_COLORS[p] || 'bg-pastoral'
+                      }`}
+                    />
+                  )}
+                  <span>{p}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyPastoral((prev) => !prev);
+                  setVisibleLimit(60);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold border transition-all ${
+                  onlyPastoral
+                    ? 'bg-pastoral-gold text-pastoral-deep border-pastoral-gold shadow-sm'
+                    : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:border-pastoral-gold'
+                }`}
+                title="Filtrar solo actividades de Pastoral o con Carta Descriptiva"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>{onlyPastoral ? 'Solo Pastoral (Activo)' : 'Solo Pastoral'}</span>
+              </button>
+              {viewMode === 'cards' && !isViewingPastMonth && pastEventsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowPastEvents((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                    showPastEvents
+                      ? 'bg-slate-600 text-white border-slate-600 shadow-sm'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-400'
+                  }`}
+                  title="Mostrar u ocultar eventos que ya pasaron (en gris)"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>
+                    {showPastEvents
+                      ? `Ocultar pasados (${pastEventsCount})`
+                      : `Ver pasados en gris (${pastEventsCount})`}
+                  </span>
+                </button>
+              )}
+            </div>
+            <span className="text-xs font-bold text-slate-400">
+              {viewMode === 'month'
+                ? `${monthEvents.length} en este mes · ${baseFiltered.length} totales`
+                : viewMode === 'week'
+                ? `${weekStats.total} en esta semana · ${baseFiltered.length} totales`
+                : viewMode === 'day'
+                ? `${selectedDayEvents.length} en este día · ${baseFiltered.length} totales`
+                : `Mostrando ${filtered.length} de ${unifiedEvents.length} eventos`}
+            </span>
+          </div>
+
+          {/* Selector rápido de mes para la Vista Tarjetas */}
+          {viewMode === 'cards' && availableMonths.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setMonthFilter('Todos');
+                  setVisibleLimit(60);
+                }}
+                className={`px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap transition-all ${
+                  monthFilter === 'Todos'
+                    ? 'bg-pastoral-deep text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                Todos los meses
+              </button>
+              {availableMonths.map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => {
+                    setMonthFilter(m.key);
+                    setVisibleLimit(120);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all ${
+                    monthFilter === m.key
+                      ? 'bg-pastoral-cyan text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {m.shortLabel}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      </section>
 
       {/* Banner de importación Notion -> Firestore (solo si faltan eventos por subir) */}
       {canImportNotion && hasPendingNotionImport && onImportNotion && (
@@ -539,167 +744,6 @@ export function CalendarManagerView({
           </button>
         </div>
       )}
-
-      {/* Buscador y Filtros (Plantel, Categoría y Visibilidad) */}
-      <div className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 relative">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setVisibleLimit(40);
-              }}
-              placeholder="Buscar evento por nombre, lugar o descripción..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white pl-10 pr-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:border-pastoral"
-            />
-          </div>
-
-          <div className="md:col-span-4">
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setVisibleLimit(40);
-              }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
-            >
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat === 'Todas' ? 'Categoría: Todas' : `Categoría: ${cat}`}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-3">
-            <select
-              value={visibilityFilter}
-              onChange={(e) => {
-                setVisibilityFilter(e.target.value);
-                setVisibleLimit(40);
-              }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:outline-none focus:border-pastoral"
-            >
-              <option value="todos">Visibilidad: Todos ({filtered.length})</option>
-              <option value="publico">Solo Públicos</option>
-              <option value="interno">Solo Internos</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap gap-1.5">
-            {['Todos', ...PLANTELES].map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  setPlantelFilter(p);
-                  setVisibleLimit(40);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                  plantelFilter === p
-                    ? 'bg-pastoral text-white border-pastoral shadow-sm'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-pastoral/40'
-                }`}
-              >
-                {p !== 'Todos' && (
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      plantelFilter === p ? 'bg-white' : PLANTEL_DOT_COLORS[p] || 'bg-pastoral'
-                    }`}
-                  />
-                )}
-                <span>{p}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyPastoral((prev) => !prev);
-                setVisibleLimit(60);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold border transition-all ${
-                onlyPastoral
-                  ? 'bg-pastoral-gold text-pastoral-deep border-pastoral-gold shadow-sm'
-                  : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:border-pastoral-gold'
-              }`}
-              title="Filtrar solo actividades de Pastoral o con Carta Descriptiva"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>{onlyPastoral ? 'Solo Pastoral (Activo)' : 'Solo Pastoral'}</span>
-            </button>
-            {viewMode === 'cards' && !isViewingPastMonth && pastEventsCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowPastEvents((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                  showPastEvents
-                    ? 'bg-slate-600 text-white border-slate-600 shadow-sm'
-                    : 'bg-slate-100 text-slate-600 border-slate-200 hover:border-slate-400'
-                }`}
-                title="Mostrar u ocultar eventos que ya pasaron (en gris)"
-              >
-                <Clock className="h-3.5 w-3.5" />
-                <span>
-                  {showPastEvents
-                    ? `Ocultar pasados (${pastEventsCount})`
-                    : `Ver pasados en gris (${pastEventsCount})`}
-                </span>
-              </button>
-            )}
-          </div>
-          <span className="text-xs font-bold text-slate-400">
-            {viewMode === 'month'
-              ? `${monthEvents.length} en este mes · ${baseFiltered.length} totales`
-              : viewMode === 'week'
-              ? `${weekStats.total} en esta semana · ${baseFiltered.length} totales`
-              : viewMode === 'day'
-              ? `${selectedDayEvents.length} en este día · ${baseFiltered.length} totales`
-              : `Mostrando ${filtered.length} de ${unifiedEvents.length} eventos`}
-          </span>
-        </div>
-
-        {/* Selector rápido de mes para la Vista Tarjetas */}
-        {viewMode === 'cards' && availableMonths.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => {
-                setMonthFilter('Todos');
-                setVisibleLimit(60);
-              }}
-              className={`px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap transition-all ${
-                monthFilter === 'Todos'
-                  ? 'bg-pastoral-deep text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              Todos los meses
-            </button>
-            {availableMonths.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => {
-                  setMonthFilter(m.key);
-                  setVisibleLimit(120);
-                }}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all ${
-                  monthFilter === m.key
-                    ? 'bg-pastoral-cyan text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {m.shortLabel}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
 
       {/* VISTA 1: TARJETAS ESTILO TABLERO TÁCTIL (PINBOARD ESFER) */}
       {viewMode === 'cards' ? (
@@ -2187,6 +2231,485 @@ export function CalendarManagerView({
           </div>
         </form>
       </Modal>
+
+      {/* MODO PROYECTOR PARA REUNIONES (Pantalla Completa en vivo) */}
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                data-fullscreen-overlay="true"
+                className="no-print fixed inset-0 z-[100] bg-[#EEF2F7] flex flex-col overflow-hidden"
+              >
+                {/* Barra superior del Proyector de Reuniones */}
+                <header className="shrink-0 bg-gradient-to-r from-[#141D4F] via-[#1E2A70] to-[#2B3890] text-white px-4 sm:px-6 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="inline-flex items-center gap-2 bg-white rounded-full px-3 py-1 shadow-sm shrink-0">
+                      <LogoImage type="esfer" className="h-5 w-auto" />
+                      <span className="h-3.5 w-px bg-slate-200" />
+                      <LogoImage type="pastoral" className="h-5 w-auto" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black uppercase tracking-widest text-pastoral-gold">
+                        Modo Proyector · Reunión de Pastoral
+                      </div>
+                      <div className="text-sm sm:text-base font-black truncate">
+                        {projectorView === 'month'
+                          ? `${MONTH_NAMES[monthCursor.month]} ${monthCursor.year}`
+                          : projectorView === 'week'
+                          ? `Semana ${weekDays[0].day} ${weekDays[0].monthShort} – ${weekDays[6].day} ${weekDays[6].monthName}`
+                          : `${selectedDateMeta.weekday}, ${formatHumanDate(selectedDateIso)}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Controles rápidos dentro del Proyector */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center bg-white/10 border border-white/15 rounded-xl p-0.5">
+                      {[
+                        { id: 'month', label: 'Mes' },
+                        { id: 'week', label: 'Semana' },
+                        { id: 'day', label: 'Día' },
+                      ].map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setProjectorView(v.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
+                            projectorView === v.id
+                              ? 'bg-pastoral-gold text-pastoral-deep'
+                              : 'text-blue-100 hover:bg-white/15'
+                          }`}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={plantelFilter}
+                      onChange={(e) => setPlantelFilter(e.target.value)}
+                      className="rounded-xl bg-white/15 border border-white/20 text-white text-xs font-bold px-3 py-1.5 focus:outline-none"
+                    >
+                      <option value="Todos" className="text-slate-900">
+                        Todos los planteles
+                      </option>
+                      {PLANTELES.map((p) => (
+                        <option key={p} value={p} className="text-slate-900">
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => setOnlyPastoral((p) => !p)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-extrabold border transition-colors ${
+                        onlyPastoral
+                          ? 'bg-pastoral-gold text-pastoral-deep border-pastoral-gold'
+                          : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                      }`}
+                    >
+                      Solo Pastoral
+                    </button>
+
+                    <div className="inline-flex items-center gap-1 rounded-xl bg-white/10 border border-white/15 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          projectorView === 'month'
+                            ? shiftMonth(-1)
+                            : projectorView === 'week'
+                            ? selectDateAndSync(shiftIsoDate(selectedDateIso, -7))
+                            : selectDateAndSync(shiftIsoDate(selectedDateIso, -1))
+                        }
+                        className="h-7 w-7 rounded-lg hover:bg-white/20 flex items-center justify-center"
+                        aria-label="Anterior"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={goToToday}
+                        className="px-2.5 py-1 rounded-lg hover:bg-white/20 text-xs font-extrabold"
+                      >
+                        Hoy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          projectorView === 'month'
+                            ? shiftMonth(1)
+                            : projectorView === 'week'
+                            ? selectDateAndSync(shiftIsoDate(selectedDateIso, 7))
+                            : selectDateAndSync(shiftIsoDate(selectedDateIso, 1))
+                        }
+                        className="h-7 w-7 rounded-lg hover:bg-white/20 flex items-center justify-center"
+                        aria-label="Siguiente"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setProjectorOpen(false)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/85 hover:bg-rose-600 px-3.5 py-1.5 text-xs font-black text-white shadow-xs"
+                    >
+                      <X className="h-4 w-4" />
+                      <span>Salir (Esc)</span>
+                    </button>
+                  </div>
+                </header>
+
+                {/* Escenario principal del Proyector */}
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+                  {projectorView === 'month' && (
+                    <div className="max-w-[1600px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                      <div className="lg:col-span-8 rounded-3xl bg-[#FCFBF8] border border-slate-200 p-4 sm:p-5 shadow-card space-y-3">
+                        <div className="grid grid-cols-7 gap-2 text-center text-xs font-black uppercase tracking-wider pb-2 border-b border-slate-200">
+                          {WEEKDAYS_MON.map((day, i) => (
+                            <div key={day} className={i >= 5 ? 'text-rose-500' : 'text-slate-600'}>
+                              {day}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-7 gap-2">
+                          {calendarDays.map((cell, idx) =>
+                            !cell ? (
+                              <div key={`p-empty-${idx}`} className="min-h-[112px] rounded-2xl bg-slate-100/50" />
+                            ) : (
+                              <div
+                                key={cell.iso}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => selectDateAndSync(cell.iso)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    selectDateAndSync(cell.iso);
+                                  }
+                                }}
+                                className={`min-h-[112px] rounded-2xl border p-2 flex flex-col gap-1 cursor-pointer transition-all ${
+                                  cell.iso === selectedDateIso
+                                    ? 'bg-white border-pastoral ring-2 ring-pastoral/30 shadow-sm'
+                                    : cell.iso === todayIso
+                                    ? 'bg-amber-50 border-pastoral-gold'
+                                    : 'bg-white border-slate-200/80 hover:border-pastoral/40'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span
+                                    className={`text-sm font-black inline-flex items-center justify-center ${
+                                      cell.iso === todayIso
+                                        ? 'h-7 w-7 rounded-full bg-rose-500 text-white'
+                                        : cell.iso === selectedDateIso
+                                        ? 'h-7 w-7 rounded-full bg-pastoral text-white'
+                                        : (idx % 7) >= 5
+                                        ? 'text-rose-600'
+                                        : 'text-slate-800'
+                                    }`}
+                                  >
+                                    {cell.day}
+                                  </span>
+                                  {cell.events.length > 0 && (
+                                    <span className="text-[10px] font-black text-slate-400">
+                                      {cell.events.length}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="space-y-1">
+                                  {cell.events.slice(0, 3).map((ev) => {
+                                    const tactile = getTactileStyle(ev.plantel);
+                                    return (
+                                      <button
+                                        key={`${ev.source}-${ev.id}`}
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          selectDateAndSync(cell.iso);
+                                          setProjectorFocusEvent(ev);
+                                        }}
+                                        className={`w-full text-left rounded-lg border px-2 py-1 text-[11px] font-extrabold truncate ${
+                                          ev.visibility === 'interno'
+                                            ? 'bg-slate-800 border-slate-700 text-white'
+                                            : tactile.noteChip
+                                        }`}
+                                      >
+                                        {ev.visibility === 'interno' ? '🔒 ' : ''}
+                                        {ev.title}
+                                      </button>
+                                    );
+                                  })}
+                                  {cell.events.length > 3 && (
+                                    <div className="text-[10px] font-black text-pastoral pl-1">
+                                      +{cell.events.length - 3} más
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="lg:col-span-4 rounded-3xl bg-white border border-slate-200 p-5 shadow-card space-y-4">
+                        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+                          <div className="text-4xl font-black text-rose-500 leading-none">
+                            {selectedDateMeta.day}
+                          </div>
+                          <div>
+                            <div className="text-xs font-black uppercase text-pastoral-gold">
+                              {selectedDateIso === todayIso ? 'Hoy' : selectedDateMeta.monthName}
+                            </div>
+                            <div className="text-lg font-black text-slate-900">
+                              {selectedDateMeta.weekday}
+                            </div>
+                          </div>
+                        </div>
+
+                        {selectedDayEvents.length === 0 ? (
+                          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
+                            Sin actividades para este día.
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5 max-h-[62vh] overflow-y-auto pr-1">
+                            {selectedDayEvents.map((ev) => {
+                              const tactile = getTactileStyle(ev.plantel);
+                              return (
+                                <button
+                                  key={`${ev.source}-${ev.id}`}
+                                  type="button"
+                                  onClick={() => setProjectorFocusEvent(ev)}
+                                  className={`w-full text-left rounded-2xl border p-4 space-y-1.5 transition-all hover:shadow-md ${tactile.card}`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-600">
+                                    <span>
+                                      {ev.startTime || '09:00'}
+                                      {ev.endTime ? ` – ${ev.endTime}` : ''}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 border border-slate-200 text-[11px]">
+                                      {ev.visibility === 'interno' && <Lock className="h-3 w-3" />}
+                                      {ev.plantel}
+                                    </span>
+                                  </div>
+                                  <div className="text-base font-black text-slate-900 leading-snug">
+                                    {ev.title}
+                                  </div>
+                                  {ev.location && (
+                                    <div className="text-xs font-semibold text-slate-500 flex items-center gap-1">
+                                      <MapPin className="h-3.5 w-3.5 text-pastoral-red" />
+                                      <span>{ev.location}</span>
+                                    </div>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {projectorView === 'week' && (
+                    <div className="max-w-[1550px] mx-auto grid grid-cols-1 lg:grid-cols-2 rounded-[2rem] bg-[#FCFBF8] border border-slate-200 shadow-card overflow-hidden">
+                      {[weekDays.slice(0, 4), weekDays.slice(4, 7)].map((pageDays, pageIdx) => (
+                        <div
+                          key={pageIdx}
+                          className={`p-5 sm:p-7 space-y-5 ${
+                            pageIdx === 0 ? 'border-b lg:border-b-0 lg:border-r border-slate-200' : ''
+                          }`}
+                        >
+                          {pageDays.map((d) => (
+                            <div key={d.iso} className="pb-4 border-b border-dashed border-slate-200 last:border-b-0 space-y-2.5">
+                              <div className="flex items-center gap-3">
+                                <span
+                                  className={`h-10 w-10 rounded-full flex items-center justify-center text-xl font-black ${
+                                    d.iso === todayIso
+                                      ? 'bg-rose-500 text-white'
+                                      : d.isWeekend
+                                      ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                                      : 'bg-pastoral text-white'
+                                  }`}
+                                >
+                                  {d.day}
+                                </span>
+                                <div>
+                                  <div className="text-base font-black text-slate-900">{d.weekday}</div>
+                                  <div className="text-xs font-bold text-slate-400">
+                                    {d.monthName} · {d.events.length} actividad(es)
+                                  </div>
+                                </div>
+                              </div>
+                              {d.events.length === 0 ? (
+                                <p className="pl-12 text-xs italic text-slate-400">Sin actividades</p>
+                              ) : (
+                                <div className="pl-4 sm:pl-12 space-y-2">
+                                  {d.events.map((ev) => {
+                                    const tactile = getTactileStyle(ev.plantel);
+                                    return (
+                                      <button
+                                        key={`${ev.source}-${ev.id}`}
+                                        type="button"
+                                        onClick={() => setProjectorFocusEvent(ev)}
+                                        className={`w-full flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-left ${tactile.noteChip}`}
+                                      >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                          <span className="text-xs font-black shrink-0">
+                                            {ev.startTime || '09:00'}
+                                          </span>
+                                          <span className="text-sm font-extrabold truncate">
+                                            {ev.visibility === 'interno' ? '🔒 ' : ''}
+                                            {ev.title}
+                                          </span>
+                                        </div>
+                                        <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-extrabold text-slate-700 shrink-0">
+                                          {ev.plantel}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {projectorView === 'day' && (
+                    <div className="max-w-4xl mx-auto space-y-4">
+                      {selectedDayEvents.length === 0 ? (
+                        <div className="rounded-3xl bg-white border border-slate-200 p-12 text-center text-base font-bold text-slate-500">
+                          No hay actividades registradas para el {formatHumanDate(selectedDateIso)}.
+                        </div>
+                      ) : (
+                        selectedDayEvents.map((ev) => {
+                          const tactile = getTactileStyle(ev.plantel);
+                          return (
+                            <button
+                              key={`${ev.source}-${ev.id}`}
+                              type="button"
+                              onClick={() => setProjectorFocusEvent(ev)}
+                              className={`w-full text-left rounded-3xl border p-6 shadow-card space-y-2.5 ${tactile.card}`}
+                            >
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="rounded-full bg-white border border-slate-200 px-3.5 py-1 text-sm font-black text-pastoral-deep">
+                                  {ev.startTime || '09:00'}
+                                  {ev.endTime ? ` – ${ev.endTime}` : ''}
+                                </span>
+                                <span
+                                  className={`rounded-full border px-3 py-1 text-xs font-extrabold ${
+                                    PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                                  }`}
+                                >
+                                  {ev.plantel}
+                                </span>
+                                <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-bold text-slate-700">
+                                  {ev.visibility === 'publico' ? 'Público' : '🔒 Interno'}
+                                </span>
+                              </div>
+                              <h3 className="text-2xl font-black text-slate-900">{ev.title}</h3>
+                              {ev.description && (
+                                <p className="text-sm sm:text-base text-slate-700">{ev.description}</p>
+                              )}
+                              {ev.location && (
+                                <div className="flex items-center gap-1.5 text-sm font-bold text-slate-600">
+                                  <MapPin className="h-4 w-4 text-pastoral-red" />
+                                  <span>{ev.location}</span>
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Tarjeta detalle rápida dentro del Proyector */}
+                {projectorFocusEvent && (
+                  <div
+                    className="fixed inset-0 z-20 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+                    onClick={() => setProjectorFocusEvent(null)}
+                  >
+                    <div
+                      className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-black uppercase text-pastoral">
+                            {formatHumanDate(projectorFocusEvent.date)} ·{' '}
+                            {projectorFocusEvent.startTime || '09:00'}
+                            {projectorFocusEvent.endTime
+                              ? ` – ${projectorFocusEvent.endTime}`
+                              : ''}
+                          </div>
+                          <h3 className="text-xl font-black text-slate-900 mt-1">
+                            {projectorFocusEvent.title}
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setProjectorFocusEvent(null)}
+                          className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X className="h-5 w-5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <span
+                          className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                            PLANTEL_BADGE_STYLES[projectorFocusEvent.plantel] ||
+                            PLANTEL_BADGE_STYLES.General
+                          }`}
+                        >
+                          {projectorFocusEvent.plantel}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+                          {projectorFocusEvent.visibility === 'publico' ? 'Público' : '🔒 Interno'}
+                        </span>
+                        {projectorFocusEvent.location && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800">
+                            <MapPin className="h-3.5 w-3.5" />
+                            {projectorFocusEvent.location}
+                          </span>
+                        )}
+                      </div>
+                      {projectorFocusEvent.description && (
+                        <p className="text-sm text-slate-600 leading-relaxed">
+                          {projectorFocusEvent.description}
+                        </p>
+                      )}
+                      <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setProjectorFocusEvent(null)}
+                          className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                        >
+                          Seguir proyectando
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ev = projectorFocusEvent;
+                            setProjectorFocusEvent(null);
+                            setProjectorOpen(false);
+                            setSelectedEvent(ev);
+                          }}
+                          className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2 text-xs font-extrabold"
+                        >
+                          Abrir acciones del evento
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 }

@@ -17,15 +17,42 @@ export const APPS_SCRIPT_GEMINI_SNIPPET = `// ==================================
 // 1. En el menú izquierdo: Configuración del proyecto (engrane) ->
 //    Propiedades de la secuencia de comandos -> Agregar propiedad:
 //    Propiedad: GEMINI_API_KEY   |   Valor: <tu API Key de Google AI Studio>
-// 2. Dentro de tu switch(action) en doPost(e), agrega este case:
-//    case 'generateMjsSession':
-//      return ContentService
-//        .createTextOutput(JSON.stringify(handleGenerateMjsSession(data)))
-//        .setMimeType(ContentService.MimeType.JSON);
-// 3. Implementa (Nueva implementación -> Versión nueva) para activar cambios.
+// 2. Dentro de tu doPost(e), agrega:
+//    if (action === 'generateMjsSession') {
+//      return jsonResponse(handleGenerateMjsSession_(data));
+//    }
+// 3. Implementa (Gestionar implementaciones -> Editar -> Nueva versión).
 // =========================================================================
 
-function handleGenerateMjsSession(data) {
+function discoverGeminiFlashModels_(apiKey) {
+  try {
+    var listRes = UrlFetchApp.fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models',
+      {
+        method: 'get',
+        headers: { 'x-goog-api-key': apiKey },
+        muteHttpExceptions: true
+      }
+    );
+    if (listRes.getResponseCode() !== 200) return [];
+    var data = JSON.parse(listRes.getContentText());
+    var models = Array.isArray(data && data.models) ? data.models : [];
+    var ids = [];
+    for (var i = 0; i < models.length; i++) {
+      var m = models[i];
+      var methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      var name = String(m.name || '').replace(/^models\\//, '');
+      if (methods.indexOf('generateContent') !== -1 && /flash/i.test(name) && !/lite|image|tts|audio/i.test(name)) {
+        ids.push(name);
+      }
+    }
+    return ids.reverse();
+  } catch (e) {
+    return [];
+  }
+}
+
+function handleGenerateMjsSession_(data) {
   var props = PropertiesService.getScriptProperties();
   var apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
   if (!apiKey) {
@@ -40,16 +67,16 @@ function handleGenerateMjsSession(data) {
     return { ok: false, error: 'Falta el prompt para generar la sesión MJS.' };
   }
 
-  var models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  var models = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+  var discovered = false;
   var lastError = 'No se pudo obtener respuesta de Gemini.';
 
   for (var i = 0; i < models.length; i++) {
     var model = models[i];
     var endpoint =
       'https://generativelanguage.googleapis.com/v1beta/models/' +
-      model +
-      ':generateContent?key=' +
-      encodeURIComponent(apiKey);
+      encodeURIComponent(model) +
+      ':generateContent';
 
     var payload = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -62,6 +89,7 @@ function handleGenerateMjsSession(data) {
     var res = UrlFetchApp.fetch(endpoint, {
       method: 'post',
       contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
       payload: JSON.stringify(payload),
       muteHttpExceptions: true
     });
@@ -89,7 +117,13 @@ function handleGenerateMjsSession(data) {
     }
 
     lastError = 'Gemini HTTP ' + code + ': ' + bodyText.slice(0, 250);
-    if (code !== 404) {
+    if (code === 404 && !discovered && i === models.length - 1) {
+      discovered = true;
+      var extra = discoverGeminiFlashModels_(apiKey);
+      for (var j = 0; j < extra.length; j++) {
+        if (models.indexOf(extra[j]) === -1) models.push(extra[j]);
+      }
+    } else if (code !== 404) {
       break;
     }
   }

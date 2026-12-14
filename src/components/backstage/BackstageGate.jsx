@@ -111,48 +111,13 @@ function PastoralVisualIllustration({ isActivating }) {
             : 'bg-gradient-to-br from-blue-50 via-indigo-50/90 to-amber-50/70'
         }`}
       />
-      <div className="absolute inset-4 rounded-full border border-indigo-200/50 bg-white/70 backdrop-blur-xs shadow-inner" />
+      <div className="absolute inset-4 rounded-full border border-indigo-200/50 bg-white/85 backdrop-blur-xs shadow-inner" />
 
-      {/* Emblema geométrico pastoral */}
-      <svg
-        viewBox="0 0 160 160"
-        className="relative w-32 h-32 drop-shadow-sm"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="pastoralRay" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#1A235A" />
-            <stop offset="100%" stopColor="#2B3890" />
-          </linearGradient>
-          <linearGradient id="pastoralGold" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FBB03B" />
-            <stop offset="100%" stopColor="#F59E0B" />
-          </linearGradient>
-        </defs>
-
-        {/* Destellos */}
-        <circle cx="34" cy="40" r="4" fill="#FBB03B" opacity="0.75" />
-        <circle cx="128" cy="46" r="3" fill="#00ADEF" opacity="0.7" />
-        <circle cx="124" cy="118" r="4.5" fill="#FBB03B" opacity="0.6" />
-
-        {/* Arco / Comunidad */}
-        <path
-          d="M 32 114 C 46 88, 114 88, 128 114"
-          fill="none"
-          stroke="#00ADEF"
-          strokeWidth="5"
-          strokeLinecap="round"
-          opacity="0.85"
-        />
-
-        {/* Cruz estilizada central */}
-        <rect x="74" y="34" width="12" height="72" rx="6" fill="url(#pastoralRay)" />
-        <rect x="52" y="56" width="56" height="12" rx="6" fill="url(#pastoralRay)" />
-
-        {/* Sol / Chispa salesiana */}
-        <circle cx="80" cy="62" r="10" fill="url(#pastoralGold)" />
-        <circle cx="80" cy="62" r="4.5" fill="#FFFFFF" />
-      </svg>
+      {/* Logo oficial del Departamento de Pastoral */}
+      <LogoImage
+        type="pastoral"
+        className="relative h-24 w-auto object-contain drop-shadow-sm"
+      />
     </div>
   );
 }
@@ -327,19 +292,13 @@ export function BackstageGate({ onAuthenticated }) {
                 swapped ? 'md:order-2' : 'md:order-1'
               }`}
             >
-              {/* Encabezado logos */}
+              {/* Encabezado: logo ESFER Salesianos centrado sin burbuja */}
               <div
-                className={`flex items-center ${
-                  swapped ? 'md:justify-end' : 'md:justify-start'
-                } justify-center transition-opacity duration-300 ${
+                className={`flex items-center justify-center transition-opacity duration-300 ${
                   contentVisible ? 'opacity-100' : 'opacity-0'
                 }`}
               >
-                <div className="inline-flex items-center gap-3 rounded-full bg-slate-50 border border-slate-200/80 px-4 py-2 shadow-xs">
-                  <LogoImage type="esfer" className="h-7 w-auto" />
-                  <span className="h-4 w-px bg-slate-200" />
-                  <LogoImage type="pastoral" className="h-7 w-auto" />
-                </div>
+                <LogoImage type="esfer" className="h-9 sm:h-10 w-auto object-contain" />
               </div>
 
               {/* Centro visual */}
@@ -365,18 +324,18 @@ export function BackstageGate({ onAuthenticated }) {
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {isActivatingAnimator
                       ? 'Crea tu contraseña personal usando el correo registrado en el Directorio MJS.'
-                      : 'Gestión académica, espiritual y formativa · ESFER Salesianos Chihuahua.'}
+                      : 'Sistema de Administración Pastoral'}
                   </p>
                 </div>
               </div>
 
-              {/* Pie sutil del panel claro */}
+              {/* Pie sutil del panel claro centrado */}
               <div
-                className={`hidden md:block text-[11px] font-semibold text-slate-400 transition-opacity duration-300 ${
-                  swapped ? 'text-right' : 'text-left'
-                } ${contentVisible ? 'opacity-100' : 'opacity-0'}`}
+                className={`hidden md:block text-center text-[11px] font-semibold text-slate-400 transition-opacity duration-300 ${
+                  contentVisible ? 'opacity-100' : 'opacity-0'
+                }`}
               >
-                «Buenos cristianos y honestos ciudadanos»
+                «Buenos cristianos y honrados ciudadanos»
               </div>
 
               {/* Curva orgánica separadora en móvil */}

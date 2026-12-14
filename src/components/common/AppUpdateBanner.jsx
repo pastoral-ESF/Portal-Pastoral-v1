@@ -74,7 +74,7 @@ export function AppUpdateBanner() {
   if (!updateAvailable || dismissed) return null;
 
   return (
-    <div className="no-print sticky top-0 z-[90] bg-gradient-to-r from-[#FBB03B] via-amber-400 to-[#FBB03B] text-[#1A235A] border-b border-amber-500/40 shadow-md">
+    <div className="no-print sticky top-0 z-40 bg-gradient-to-r from-[#FBB03B] via-amber-400 to-[#FBB03B] text-[#1A235A] border-b border-amber-500/40 shadow-md">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold min-w-0">
           <Sparkles className="h-4 w-4 shrink-0" />

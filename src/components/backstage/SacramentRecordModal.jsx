@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldCheck, X, Check } from 'lucide-react';
 import {
@@ -52,6 +52,19 @@ export function SacramentRecordModal({
   saving,
   onSubmit,
 }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', handleKey);
+      document.body.style.overflow = '';
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const modalPlanteles = getPlantelesForSacrament(formState.sacramentType);
@@ -59,9 +72,15 @@ export function SacramentRecordModal({
   const modalGroups = getDefaultGroupsForSacrament(formState.sacramentType, formState.plantel);
 
   const modalContent = (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto">
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-100 px-5 py-4 flex items-center justify-between">
+    <div
+      className="no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="shrink-0 bg-white/95 border-b border-slate-100 px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-indigo-700" />
             <h2 className="text-base font-extrabold text-slate-900">
@@ -81,7 +100,7 @@ export function SacramentRecordModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="p-5 space-y-5">
+        <form onSubmit={onSubmit} className="flex-1 min-h-0 p-5 space-y-5 overflow-y-auto">
           {/* 1. Datos del niño / alumno */}
           <div className="space-y-3">
             <h3 className="text-xs font-black uppercase tracking-wider text-indigo-800">

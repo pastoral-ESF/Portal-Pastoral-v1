@@ -45,7 +45,7 @@ export function CalendarExportMenu({ event, compact = false, onToast }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl p-1.5 z-30">
+        <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-white border border-slate-200 shadow-xl p-1.5 z-[60]">
           <a
             href={googleUrl}
             target="_blank"

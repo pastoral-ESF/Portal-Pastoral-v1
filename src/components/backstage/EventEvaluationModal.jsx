@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ClipboardCheck,
   Copy,
@@ -118,6 +119,15 @@ export function EventEvaluationModal({
   const [responses, setResponses] = useState([]);
   const [loadingResp, setLoadingResp] = useState(false);
   const [projectorOpen, setProjectorOpen] = useState(false);
+
+  useEffect(() => {
+    if (!projectorOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setProjectorOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [projectorOpen]);
 
   useEffect(() => {
     if (!open || !event) return;
@@ -738,8 +748,13 @@ export function EventEvaluationModal({
       </div>
 
       {/* Modo Proyector a Pantalla Completa para escaneo en vivo */}
-      {projectorOpen && (
-        <div className="fixed inset-0 z-[100] bg-gradient-to-br from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto">
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                data-fullscreen-overlay="true"
+                className="no-print fixed inset-0 z-[100] bg-gradient-to-br from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto"
+              >
           <div className="flex items-center justify-between gap-4">
             <div className="inline-flex items-center gap-3 bg-white rounded-full px-4 py-2 shadow-md">
               <LogoImage type="esfer" className="h-8 w-auto" />
@@ -816,8 +831,10 @@ export function EventEvaluationModal({
           <div className="text-center text-xs font-bold text-blue-200/80">
             Departamento de Pastoral · ESFER Salesianos Chihuahua
           </div>
-        </div>
-      )}
+        </div>,
+              document.body
+            )
+          : null)}
     </Modal>
   );
 }

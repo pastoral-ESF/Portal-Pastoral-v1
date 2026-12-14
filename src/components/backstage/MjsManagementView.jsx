@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Users,
   Cake,
@@ -1690,7 +1691,7 @@ export function MjsManagementView({
             ✓ ¡Excelente! No quedan registros duplicados en el Directorio MJS.
           </div>
         ) : (
-          <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+          <div className="space-y-4">
             {duplicateGroups.map((grp) => (
               <div
                 key={grp.key}
@@ -1769,41 +1770,51 @@ export function MjsManagementView({
       </Modal>
 
       {/* Proyector QR en pantalla completa */}
-      {projectorOpen && (
-        <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#0F173D] via-[#1A235A] to-[#2B3890] text-white flex flex-col items-center justify-center p-6 overflow-y-auto">
-          <button
-            type="button"
-            onClick={() => setProjectorOpen(false)}
-            className="fixed top-4 right-4 inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white"
-          >
-            <X className="h-4 w-4" />
-            <span>Cerrar proyector</span>
-          </button>
-          <div className="max-w-xl w-full text-center space-y-5">
-            <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-5 py-2 shadow-lg">
-              <LogoImage type="esfer" className="h-7 w-auto" />
-              <span className="h-4 w-px bg-slate-200" />
-              <LogoImage type="pastoral" className="h-7 w-auto" />
-            </div>
-            <div className="space-y-1">
-              <div className="text-xs font-extrabold uppercase tracking-widest text-pastoral-gold">
-                Escanea para registrarte · Movimiento Juvenil Salesiano
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-black">Directorio Oficial del MJS</h2>
-            </div>
-            <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
-              <img
-                src={buildQrImageUrl(registerUrl, 360)}
-                alt="QR Registro Directorio MJS"
-                className="h-64 w-64 sm:h-80 sm:w-80 object-contain"
-              />
-            </div>
-            <div className="text-xs font-bold text-indigo-200">
-              {members.length} persona(s) registradas hasta ahora
-            </div>
-          </div>
-        </div>
-      )}
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                className="no-print fixed inset-0 z-[100] bg-gradient-to-br from-[#0F173D] via-[#1A235A] to-[#2B3890] text-white flex flex-col p-6 overflow-y-auto"
+                onClick={() => setProjectorOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setProjectorOpen(false)}
+                  className="fixed top-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Cerrar proyector</span>
+                </button>
+                <div
+                  className="my-auto mx-auto max-w-xl w-full text-center space-y-5 py-8"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-5 py-2 shadow-lg">
+                    <LogoImage type="esfer" className="h-7 w-auto" />
+                    <span className="h-4 w-px bg-slate-200" />
+                    <LogoImage type="pastoral" className="h-7 w-auto" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold uppercase tracking-widest text-pastoral-gold">
+                      Escanea para registrarte · Movimiento Juvenil Salesiano
+                    </div>
+                    <h2 className="text-2xl sm:text-4xl font-black">Directorio Oficial del MJS</h2>
+                  </div>
+                  <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
+                    <img
+                      src={buildQrImageUrl(registerUrl, 360)}
+                      alt="QR Registro Directorio MJS"
+                      className="h-64 w-64 sm:h-80 sm:w-80 object-contain"
+                    />
+                  </div>
+                  <div className="text-xs font-bold text-indigo-200">
+                    {members.length} persona(s) registradas hasta ahora
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 }

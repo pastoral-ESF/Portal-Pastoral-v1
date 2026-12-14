@@ -567,7 +567,7 @@ export function BackstageShell({
               </div>
             )}
 
-            {/* Usuario activo + Avisos Push + Cerrar sesión */}
+            {/* Usuario activo + Visor Público + Avisos Push + Cerrar sesión */}
             {isCompact ? (
               <div className="flex flex-col items-center gap-2">
                 <div
@@ -577,6 +577,24 @@ export function BackstageShell({
                   {initials}
                   <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
                 </div>
+                <button
+                  type="button"
+                  onClick={onExitToPublic}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setHoveredCompactTab({
+                      label: 'Abrir Visor Público',
+                      badge: 0,
+                      top: rect.top + rect.height / 2,
+                      left: rect.right + 12,
+                    });
+                  }}
+                  onMouseLeave={() => setHoveredCompactTab(null)}
+                  aria-label="Abrir Visor Público"
+                  className="h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center text-pastoral-cyan transition-colors"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                </button>
                 <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
                 <button
                   type="button"

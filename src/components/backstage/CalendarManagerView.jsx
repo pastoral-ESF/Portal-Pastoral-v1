@@ -941,7 +941,7 @@ export function CalendarManagerView({
                     key={`${ev.source}-${ev.id}`}
                     className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border p-3.5 ${
                       past
-                        ? 'bg-slate-50/70 border-slate-200/60 opacity-60'
+                        ? 'bg-slate-50/70 border-slate-200/60 text-slate-500'
                         : 'bg-slate-50 border-slate-200/70'
                     }`}
                   >

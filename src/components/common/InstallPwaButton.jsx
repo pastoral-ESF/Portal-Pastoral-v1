@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Share, X } from 'lucide-react';
 
 export function InstallPwaButton({ variant = 'dark' }) {
@@ -64,34 +65,47 @@ export function InstallPwaButton({ variant = 'dark' }) {
         <span>Instalar App</span>
       </button>
 
-      {showIosGuide && (
-        <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-72 rounded-2xl bg-white text-slate-800 border border-slate-200 shadow-2xl p-4 text-left z-50 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-pastoral-deep">
-              Instalar en iPhone / iPad
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowIosGuide(false)}
-              className="text-slate-400 hover:text-slate-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <ol className="text-xs text-slate-600 space-y-1.5 list-decimal pl-4">
-            <li>
-              Pulsa el botón <strong>Compartir</strong>{' '}
-              <Share className="inline h-3.5 w-3.5 text-pastoral" /> en la barra de Safari.
-            </li>
-            <li>
-              Desliza y elige <strong>“Agregar a inicio”</strong>.
-            </li>
-            <li>
-              Pulsa <strong>Agregar</strong> y aparecerá como app en tu pantalla.
-            </li>
-          </ol>
-        </div>
-      )}
+      {showIosGuide &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                className="no-print fixed inset-0 z-[110] bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+                onClick={() => setShowIosGuide(false)}
+              >
+                <div
+                  className="w-full max-w-xs rounded-2xl bg-white text-slate-800 border border-slate-200 shadow-2xl p-4 text-left space-y-2.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-pastoral-deep">
+                      Instalar en iPhone / iPad
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowIosGuide(false)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label="Cerrar guía"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <ol className="text-xs text-slate-600 space-y-1.5 list-decimal pl-4">
+                    <li>
+                      Pulsa el botón <strong>Compartir</strong>{' '}
+                      <Share className="inline h-3.5 w-3.5 text-pastoral" /> en la barra de Safari.
+                    </li>
+                    <li>
+                      Desliza y elige <strong>“Agregar a inicio”</strong>.
+                    </li>
+                    <li>
+                      Pulsa <strong>Agregar</strong> y aparecerá como app en tu pantalla.
+                    </li>
+                  </ol>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 }

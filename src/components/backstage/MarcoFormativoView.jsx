@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpen,
   Copy,
@@ -705,48 +706,58 @@ export function MarcoFormativoView({
       )}
 
       {/* Proyector QR en pantalla completa */}
-      {projectorOpen && (
-        <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#0F173D] via-[#1A235A] to-[#2B3890] text-white flex flex-col items-center justify-center p-6 overflow-y-auto">
-          <button
-            type="button"
-            onClick={() => setProjectorOpen(false)}
-            className="fixed top-4 right-4 inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white transition-colors"
-          >
-            <X className="h-4 w-4" />
-            <span>Cerrar proyector</span>
-          </button>
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                className="no-print fixed inset-0 z-[100] bg-gradient-to-br from-[#0F173D] via-[#1A235A] to-[#2B3890] text-white flex flex-col p-6 overflow-y-auto"
+                onClick={() => setProjectorOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setProjectorOpen(false)}
+                  className="fixed top-4 right-4 z-10 inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Cerrar proyector</span>
+                </button>
 
-          <div className="max-w-xl w-full text-center space-y-5">
-            <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-5 py-2 shadow-lg">
-              <LogoImage type="esfer" className="h-7 w-auto" />
-              <span className="h-4 w-px bg-slate-200" />
-              <LogoImage type="pastoral" className="h-7 w-auto" />
-            </div>
+                <div
+                  className="my-auto mx-auto max-w-xl w-full text-center space-y-5 py-8"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="inline-flex items-center gap-2.5 bg-white/95 rounded-full px-5 py-2 shadow-lg">
+                    <LogoImage type="esfer" className="h-7 w-auto" />
+                    <span className="h-4 w-px bg-slate-200" />
+                    <LogoImage type="pastoral" className="h-7 w-auto" />
+                  </div>
 
-            <div className="space-y-1">
-              <div className="text-xs font-extrabold uppercase tracking-widest text-pastoral-gold">
-                Escanea para colaborar · Personal ESFER Salesianos
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-black">
-                Marco Formativo · Caracterización de Destinatarios
-              </h2>
-            </div>
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold uppercase tracking-widest text-pastoral-gold">
+                      Escanea para colaborar · Personal ESFER Salesianos
+                    </div>
+                    <h2 className="text-2xl sm:text-4xl font-black">
+                      Marco Formativo · Caracterización de Destinatarios
+                    </h2>
+                  </div>
 
-            <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
-              <img
-                src={buildQrImageUrl(studyUrl, 360)}
-                alt="QR Estudio Marco Formativo"
-                className="h-64 w-64 sm:h-80 sm:w-80 object-contain"
-              />
-            </div>
+                  <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
+                    <img
+                      src={buildQrImageUrl(studyUrl, 360)}
+                      alt="QR Estudio Marco Formativo"
+                      className="h-64 w-64 sm:h-80 sm:w-80 object-contain"
+                    />
+                  </div>
 
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-4 py-1.5 text-xs font-bold text-emerald-200">
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{scopedResponses.length} aporte(s) registrados hasta ahora</span>
-            </div>
-          </div>
-        </div>
-      )}
+                  <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-4 py-1.5 text-xs font-bold text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>{scopedResponses.length} aporte(s) registrados hasta ahora</span>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 }

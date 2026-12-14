@@ -5,7 +5,10 @@ import { X } from 'lucide-react';
 export function Modal({ open, onClose, title, subtitle, maxWidth = 'max-w-2xl', children }) {
   useEffect(() => {
     const handleKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (document.querySelector('[data-fullscreen-overlay="true"]')) return;
+        onClose();
+      }
     };
     if (open) {
       document.addEventListener('keydown', handleKey);

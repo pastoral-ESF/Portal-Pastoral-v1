@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Copy,
   MessageCircle,
@@ -909,51 +910,61 @@ export function MjsStudyPanel({
       </section>
 
       {/* Modal Proyector QR Pantalla Completa */}
-      {projectorOpen && (
-        <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#111942] via-[#1E2A70] to-[#2F3F9E] text-white flex flex-col items-center justify-center p-6">
-          <button
-            type="button"
-            onClick={() => setProjectorOpen(false)}
-            className="absolute top-5 right-5 inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 py-2 text-xs font-extrabold"
-          >
-            <X className="h-4 w-4" />
-            <span>Cerrar</span>
-          </button>
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                className="no-print fixed inset-0 z-[100] bg-gradient-to-br from-[#111942] via-[#1E2A70] to-[#2F3F9E] text-white flex flex-col p-6 overflow-y-auto"
+                onClick={() => setProjectorOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setProjectorOpen(false)}
+                  className="fixed top-5 right-5 z-10 inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 py-2 text-xs font-extrabold"
+                >
+                  <X className="h-4 w-4" />
+                  <span>Cerrar</span>
+                </button>
 
-          <div className="max-w-xl w-full text-center space-y-5">
-            <div className="flex items-center justify-center gap-3">
-              <LogoImage
-                type="pastoral"
-                alt="Pastoral ESFER"
-                className="h-12 w-12 rounded-xl bg-white p-1.5 object-contain"
-              />
-              <div className="text-left">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-pastoral-gold">
-                  Movimiento Juvenil Salesiano · ESFER
+                <div
+                  className="my-auto mx-auto max-w-xl w-full text-center space-y-5 py-8"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-center gap-3">
+                    <LogoImage
+                      type="pastoral"
+                      alt="Pastoral ESFER"
+                      className="h-12 w-12 rounded-xl bg-white p-1.5 object-contain"
+                    />
+                    <div className="text-left">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-pastoral-gold">
+                        Movimiento Juvenil Salesiano · ESFER
+                      </div>
+                      <h2 className="text-2xl sm:text-3xl font-black leading-tight">
+                        Estudio sobre el MJS
+                      </h2>
+                    </div>
+                  </div>
+
+                  <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
+                    <img
+                      src={buildQrImageUrl(studyUrl, 360)}
+                      alt="QR Estudio MJS"
+                      className="h-64 w-64 sm:h-72 sm:w-72 object-contain"
+                    />
+                  </div>
+
+                  <p className="text-sm sm:text-base text-indigo-100 font-semibold">
+                    Escanea el código con la cámara de tu celular. Es 100% anónimo y toma 2 minutos.
+                  </p>
+                  <div className="rounded-xl bg-white/10 px-4 py-2 text-xs font-mono text-indigo-100 break-all">
+                    {studyUrl}
+                  </div>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-black leading-tight">
-                  Estudio sobre el MJS
-                </h2>
-              </div>
-            </div>
-
-            <div className="inline-block bg-white p-5 rounded-3xl shadow-2xl">
-              <img
-                src={buildQrImageUrl(studyUrl, 360)}
-                alt="QR Estudio MJS"
-                className="h-64 w-64 sm:h-72 sm:w-72 object-contain"
-              />
-            </div>
-
-            <p className="text-sm sm:text-base text-indigo-100 font-semibold">
-              Escanea el código con la cámara de tu celular. Es 100% anónimo y toma 2 minutos.
-            </p>
-            <div className="rounded-xl bg-white/10 px-4 py-2 text-xs font-mono text-indigo-100 break-all">
-              {studyUrl}
-            </div>
-          </div>
-        </div>
-      )}
+              </div>,
+              document.body
+            )
+          : null)}
     </div>
   );
 }

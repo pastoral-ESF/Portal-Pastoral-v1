@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   UserPlus,
   Copy,
@@ -97,6 +98,15 @@ export function EventRegistrationModal({
   const [registrations, setRegistrations] = useState([]);
   const [loadingRegs, setLoadingRegs] = useState(false);
   const [projectorOpen, setProjectorOpen] = useState(false);
+
+  useEffect(() => {
+    if (!projectorOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setProjectorOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [projectorOpen]);
 
   useEffect(() => {
     if (!open || !event) return;
@@ -1106,8 +1116,13 @@ export function EventRegistrationModal({
       </div>
 
       {/* Modo Proyector a Pantalla Completa para inscripciones en vivo */}
-      {projectorOpen && (
-        <div className="fixed inset-0 z-[100] bg-gradient-to-br from-emerald-900 via-teal-800 to-pastoral-deep text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto">
+      {projectorOpen &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                data-fullscreen-overlay="true"
+                className="no-print fixed inset-0 z-[100] bg-gradient-to-br from-emerald-900 via-teal-800 to-pastoral-deep text-white flex flex-col justify-between p-6 sm:p-10 overflow-y-auto"
+              >
           <div className="flex items-center justify-between gap-4">
             <div className="inline-flex items-center gap-3 bg-white rounded-full px-4 py-2 shadow-md">
               <LogoImage type="esfer" className="h-8 w-auto" />
@@ -1152,8 +1167,10 @@ export function EventRegistrationModal({
           <div className="text-center text-xs font-bold text-emerald-200/80">
             Departamento de Pastoral · ESFER Salesianos Chihuahua
           </div>
-        </div>
-      )}
+        </div>,
+              document.body
+            )
+          : null)}
     </Modal>
   );
 }

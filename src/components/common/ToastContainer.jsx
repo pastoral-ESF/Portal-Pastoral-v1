@@ -1,11 +1,12 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
 
 export function ToastContainer({ toasts, onDismiss }) {
   if (!toasts.length) return null;
 
-  return (
-    <div className="no-print fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)]">
+  const node = (
+    <div className="no-print fixed bottom-20 lg:bottom-6 right-4 z-[120] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)]">
       {toasts.map((toast) => {
         const tone =
           toast.type === 'error'
@@ -48,4 +49,6 @@ export function ToastContainer({ toasts, onDismiss }) {
       })}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 }

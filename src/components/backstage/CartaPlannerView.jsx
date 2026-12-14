@@ -24,6 +24,8 @@ import {
   Mail,
   Send,
   Upload,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { PlantaFisicaModal } from './PlantaFisicaModal';
 import { Modal } from '../common/Modal';
@@ -308,6 +310,7 @@ export function CartaPlannerView({
 }) {
   const [mode, setMode] = useState(initialEditingCarta ? 'form' : 'list'); // 'list' | 'form'
   const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'En planeación' | 'Aprobado' | 'Realizado'
+  const [showArchived, setShowArchived] = useState(false);
   const [plantelFilter, setPlantelFilter] = useState('Todos');
   const [onlyMyAssigned, setOnlyMyAssigned] = useState(false);
 
@@ -778,10 +781,12 @@ export function CartaPlannerView({
   };
 
   if (mode === 'list') {
-    const myAssignedCount = cartas.filter(isAssignedToMe).length;
+    const archivedCartasCount = cartas.filter((c) => Boolean(c.archived)).length;
+    const archivedScopedCartas = cartas.filter((c) => Boolean(c.archived) === showArchived);
+    const myAssignedCount = archivedScopedCartas.filter(isAssignedToMe).length;
     const plantelScopedBase =
       !restrictedPlantel && plantelFilter !== 'Todos'
-        ? cartas.filter((c) => {
+        ? archivedScopedCartas.filter((c) => {
             const p = c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : c.plantel;
             return p === plantelFilter;
           })
@@ -1002,6 +1007,22 @@ export function CartaPlannerView({
                 <span>Mis asignadas ({myAssignedCount})</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowArchived((v) => !v);
+                setStatusFilter('Todas');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border transition-all ${
+                showArchived
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:border-amber-400'
+              }`}
+              title="Alternar entre cartas activas e historial archivado"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span>{showArchived ? 'Viendo Archivadas' : `Archivadas (${archivedCartasCount})`}</span>
+            </button>
             {!restrictedPlantel &&
               ['Todos', 'Glandorff', 'Kennedy', 'Cordilleras', 'General'].map((p) => (
                 <button
@@ -1183,7 +1204,7 @@ export function CartaPlannerView({
                         Aprobar Carta
                       </button>
                     )}
-                    {c.status === 'Aprobado' && (
+                    {c.status === 'Aprobado' && !c.archived && (
                       <button
                         type="button"
                         onClick={() => onSaveCarta({ ...c, status: 'Realizado' })}
@@ -1194,6 +1215,33 @@ export function CartaPlannerView({
                         Marcar Realizada
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSaveCarta({
+                          ...c,
+                          archived: !c.archived,
+                          archivedAt: !c.archived ? new Date().toISOString() : null,
+                        })
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        c.archived
+                          ? 'bg-emerald-50 hover:bg-emerald-600 border-emerald-200 text-emerald-800 hover:text-white'
+                          : 'bg-amber-50 hover:bg-amber-600 border-amber-200 text-amber-800 hover:text-white'
+                      }`}
+                      title={
+                        c.archived
+                          ? 'Restaurar Carta Descriptiva a activas'
+                          : 'Archivar Carta Descriptiva (se conserva en Archivadas)'
+                      }
+                    >
+                      {c.archived ? (
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                      ) : (
+                        <Archive className="h-3.5 w-3.5" />
+                      )}
+                      <span>{c.archived ? 'Restaurar' : 'Archivar'}</span>
+                    </button>
                     {onOpenRegistration && (
                       <button
                         type="button"

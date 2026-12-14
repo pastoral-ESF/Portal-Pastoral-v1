@@ -18,6 +18,8 @@ import {
   QrCode,
   Sparkles,
   Presentation,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { evaluationService } from '../../services/evaluationService';
 import { authService } from '../../services/authService';
@@ -164,6 +166,8 @@ export function EvaluationCenterView({
   templates = [],
   customEvaluations = [],
   eventEvaluationConfigs = {},
+  portalSettings = null,
+  onSavePortalSettings,
   canEditTemplates = false,
   restrictedPlantel = null,
   onSaveTemplates,
@@ -174,6 +178,7 @@ export function EvaluationCenterView({
   onToast,
 }) {
   const [subTab, setSubTab] = useState('resultados'); // 'resultados' | 'plantillas'
+  const [showArchived, setShowArchived] = useState(false);
   const [responses, setResponses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [plantelFilter, setPlantelFilter] = useState(restrictedPlantel || 'Todos');
@@ -259,26 +264,82 @@ export function EvaluationCenterView({
     );
   }, [responses, restrictedPlantel]);
 
+  const archivedEvalsMap = portalSettings?.archivedEvaluations || {};
+  const isEvalArchived = (eventId) => Boolean(eventId && archivedEvalsMap[eventId]);
+
+  const activeCustomEvaluations = useMemo(
+    () => customEvaluations.filter((ev) => !isEvalArchived(ev.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customEvaluations, portalSettings]
+  );
+
+  const archivedCustomEvaluations = useMemo(
+    () => customEvaluations.filter((ev) => isEvalArchived(ev.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customEvaluations, portalSettings]
+  );
+
+  const displayedCustomEvaluations = showArchived
+    ? archivedCustomEvaluations
+    : activeCustomEvaluations;
+
+  const archivedEvalCount = useMemo(() => {
+    const ids = new Set(archivedCustomEvaluations.map((ev) => ev.id));
+    scopedResponses.forEach((r) => {
+      if (r.eventId && archivedEvalsMap[r.eventId]) ids.add(r.eventId);
+    });
+    return ids.size;
+  }, [archivedCustomEvaluations, scopedResponses, archivedEvalsMap]);
+
+  const tabResponses = useMemo(
+    () => scopedResponses.filter((r) => Boolean(archivedEvalsMap[r.eventId]) === showArchived),
+    [scopedResponses, archivedEvalsMap, showArchived]
+  );
+
+  const handleToggleArchiveEvaluation = (evId, title = 'Evaluación') => {
+    if (!evId || !onSavePortalSettings) return;
+    const currentlyArchived = Boolean(archivedEvalsMap[evId]);
+    const nextMap = { ...archivedEvalsMap };
+    if (currentlyArchived) {
+      delete nextMap[evId];
+    } else {
+      nextMap[evId] = new Date().toISOString();
+    }
+    onSavePortalSettings({
+      ...(portalSettings || {}),
+      archivedEvaluations: nextMap,
+    });
+    if (!currentlyArchived && eventFilter === evId) {
+      setEventFilter('Todos');
+    }
+    onToast?.(
+      currentlyArchived
+        ? `"${title}" restaurada a evaluaciones activas`
+        : `"${title}" archivada (disponible en Archivadas)`,
+      currentlyArchived ? 'success' : 'info'
+    );
+  };
+
   const distinctEvents = useMemo(() => {
     const map = new Map();
-    scopedResponses.forEach((r) => {
+    tabResponses.forEach((r) => {
       if (r.eventId && !map.has(r.eventId)) {
         map.set(r.eventId, { id: r.eventId, title: r.eventTitle || r.eventId });
       }
     });
     return Array.from(map.values());
-  }, [scopedResponses]);
+  }, [tabResponses]);
 
   const distinctAudiences = useMemo(() => {
     const set = new Set();
-    scopedResponses.forEach((r) => {
+    tabResponses.forEach((r) => {
       if (r.audienceLabel) set.add(r.audienceLabel);
     });
     return Array.from(set);
-  }, [scopedResponses]);
+  }, [tabResponses]);
 
   const filteredResponses = useMemo(() => {
-    return scopedResponses.filter((r) => {
+    return tabResponses.filter((r) => {
       if (plantelFilter !== 'Todos') {
         const respPlantel = r.respondentPlantel || r.plantel;
         if (respPlantel !== plantelFilter && r.plantel !== plantelFilter) return false;
@@ -287,7 +348,7 @@ export function EvaluationCenterView({
       if (audienceFilter !== 'Todos' && r.audienceLabel !== audienceFilter) return false;
       return true;
     });
-  }, [scopedResponses, plantelFilter, eventFilter, audienceFilter]);
+  }, [tabResponses, plantelFilter, eventFilter, audienceFilter]);
 
   // Métricas resumidas por Evento (con desglose por Destinatario y por Plantel)
   const eventBreakdown = useMemo(() => {
@@ -641,7 +702,7 @@ export function EvaluationCenterView({
               }`}
             >
               <BarChart3 className="h-4 w-4" />
-              <span>Resultados ({scopedResponses.length})</span>
+              <span>Resultados ({tabResponses.length})</span>
             </button>
             {canEditTemplates && (
               <button
@@ -664,8 +725,48 @@ export function EvaluationCenterView({
       {/* SUBPESTAÑA 1: RESULTADOS */}
       {subTab === 'resultados' && (
         <div className="space-y-6">
+          {/* Switch Activas vs Archivadas */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white border border-slate-200 px-4 py-2.5 shadow-card">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-500">
+              {showArchived
+                ? `Histórico · Evaluaciones Archivadas (${archivedEvalCount})`
+                : 'Evaluaciones Activas'}
+            </span>
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowArchived(false);
+                  setEventFilter('Todos');
+                }}
+                className={`rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                  !showArchived
+                    ? 'bg-white text-pastoral-deep shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Activas
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowArchived(true);
+                  setEventFilter('Todos');
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-extrabold transition ${
+                  showArchived
+                    ? 'bg-slate-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Archive className="h-3 w-3" />
+                <span>Archivadas ({archivedEvalCount})</span>
+              </button>
+            </div>
+          </div>
+
           {/* Evaluaciones Institucionales / Libres (sin calendario, ej. PEPSAL) */}
-          {customEvaluations.length > 0 && (
+          {displayedCustomEvaluations.length > 0 && (
             <section className="rounded-3xl bg-white border border-pastoral/20 p-5 shadow-card space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -675,14 +776,15 @@ export function EvaluationCenterView({
                   </h2>
                 </div>
                 <span className="text-xs font-bold text-slate-400">
-                  {customEvaluations.length} creada(s)
+                  {displayedCustomEvaluations.length} mostrada(s)
                 </span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {customEvaluations.map((ev) => {
+                {displayedCustomEvaluations.map((ev) => {
                   const cfg = eventEvaluationConfigs[ev.id];
                   const isOpen = cfg?.enabled;
+                  const archived = isEvalArchived(ev.id);
                   return (
                     <div
                       key={ev.id}
@@ -699,12 +801,14 @@ export function EvaluationCenterView({
                           </span>
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              isOpen
+                              archived
+                                ? 'bg-amber-100 text-amber-800'
+                                : isOpen
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-slate-200 text-slate-600'
                             }`}
                           >
-                            {isOpen ? 'Abierta' : 'Sin configurar'}
+                            {archived ? 'Archivada' : isOpen ? 'Abierta' : 'Sin configurar'}
                           </span>
                           {ev.date && (
                             <span className="text-[10px] font-semibold text-slate-400">
@@ -726,6 +830,24 @@ export function EvaluationCenterView({
                           >
                             <QrCode className="h-3.5 w-3.5" />
                             <span>QR / Enlace</span>
+                          </button>
+                        )}
+                        {onSavePortalSettings && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArchiveEvaluation(ev.id, ev.title)}
+                            className={`p-1.5 rounded-xl border bg-white transition-colors ${
+                              archived
+                                ? 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                                : 'border-slate-200 text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                            }`}
+                            title={archived ? 'Restaurar evaluación' : 'Archivar evaluación'}
+                          >
+                            {archived ? (
+                              <ArchiveRestore className="h-3.5 w-3.5" />
+                            ) : (
+                              <Archive className="h-3.5 w-3.5" />
+                            )}
                           </button>
                         )}
                         {canEditTemplates && onDeleteCustomEvaluation && (
@@ -925,6 +1047,29 @@ export function EvaluationCenterView({
                         >
                           <Printer className="h-3.5 w-3.5" />
                           <span>Imprimir reporte</span>
+                        </button>
+                      )}
+                      {onSavePortalSettings && ev.eventId !== 'sin-evento' && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleArchiveEvaluation(ev.eventId, ev.title)}
+                          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                            isEvalArchived(ev.eventId)
+                              ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white'
+                              : 'border-amber-200 bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white'
+                          }`}
+                          title={
+                            isEvalArchived(ev.eventId)
+                              ? 'Restaurar evaluación a activas'
+                              : 'Archivar evaluación pasada (se conserva en Archivadas)'
+                          }
+                        >
+                          {isEvalArchived(ev.eventId) ? (
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                          ) : (
+                            <Archive className="h-3.5 w-3.5" />
+                          )}
+                          <span>{isEvalArchived(ev.eventId) ? 'Restaurar' : 'Archivar'}</span>
                         </button>
                       )}
                       {canEditTemplates && (

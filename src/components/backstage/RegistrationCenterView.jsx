@@ -21,6 +21,8 @@ import {
   X,
   Car,
   MessageCircle,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import {
   registrationService,
@@ -59,6 +61,7 @@ export function RegistrationCenterView({
   onToast,
 }) {
   const [centerTab, setCenterTab] = useState('inscripciones'); // 'inscripciones' | 'traslados'
+  const [showArchivedEvents, setShowArchivedEvents] = useState(false);
   const [targetPermitCampaignId, setTargetPermitCampaignId] = useState('');
   const [masterPinOpen, setMasterPinOpen] = useState(false);
   const [masterPinDraft, setMasterPinDraft] = useState(() => portalSettings?.masterGatePin || '');
@@ -93,15 +96,71 @@ export function RegistrationCenterView({
     location: '',
   });
 
+  const archivedRegsMap = portalSettings?.archivedRegistrations || {};
+  const isEventArchived = (ev) =>
+    Boolean(
+      ev &&
+        (archivedRegsMap[ev.id] ||
+          (ev.linkedQuickEventId && archivedRegsMap[ev.linkedQuickEventId]))
+    );
+
+  const activeConfiguredEvents = useMemo(
+    () => configuredEvents.filter((ev) => !isEventArchived(ev)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [configuredEvents, portalSettings]
+  );
+
+  const archivedConfiguredEvents = useMemo(
+    () => configuredEvents.filter((ev) => isEventArchived(ev)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [configuredEvents, portalSettings]
+  );
+
+  const visibleConfiguredEvents = showArchivedEvents
+    ? archivedConfiguredEvents
+    : activeConfiguredEvents;
+
   useEffect(() => {
     if (initialEventId) {
+      const targetEv = configuredEvents.find((e) => e.id === initialEventId);
+      if (targetEv && isEventArchived(targetEv)) {
+        setShowArchivedEvents(true);
+      }
       setEventFilter(initialEventId);
       if (onClearInitialEvent) onClearInitialEvent();
       setTimeout(() => {
         selectedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 120);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEventId, onClearInitialEvent]);
+
+  const handleToggleArchiveEvent = (ev) => {
+    if (!ev?.id || !onSavePortalSettings) return;
+    const currentlyArchived = isEventArchived(ev);
+    const nextMap = { ...(portalSettings?.archivedRegistrations || {}) };
+    if (currentlyArchived) {
+      delete nextMap[ev.id];
+      if (ev.linkedQuickEventId) delete nextMap[ev.linkedQuickEventId];
+    } else {
+      const nowIso = new Date().toISOString();
+      nextMap[ev.id] = nowIso;
+      if (ev.linkedQuickEventId) nextMap[ev.linkedQuickEventId] = nowIso;
+    }
+    onSavePortalSettings({
+      ...(portalSettings || {}),
+      archivedRegistrations: nextMap,
+    });
+    if (!currentlyArchived && eventFilter === ev.id) {
+      setEventFilter('');
+    }
+    onToast?.(
+      currentlyArchived
+        ? `"${ev.title}" restaurado a inscripciones activas`
+        : `"${ev.title}" archivado (disponible en Archivados)`,
+      currentlyArchived ? 'success' : 'info'
+    );
+  };
 
   const loadRegistrations = async () => {
     setLoading(true);
@@ -280,6 +339,9 @@ export function RegistrationCenterView({
           r.eventId === eventFilter ||
           (selectedEvObj?.linkedQuickEventId && r.eventId === selectedEvObj.linkedQuickEventId);
         if (!matchesEvent) return false;
+      } else {
+        const regArchived = Boolean(archivedRegsMap[r.eventId]);
+        if (regArchived !== showArchivedEvents) return false;
       }
       if (plantelFilter !== 'Todos' && r.plantel !== plantelFilter) return false;
       if (levelFilter !== 'Todos' && r.level !== levelFilter) return false;
@@ -306,7 +368,17 @@ export function RegistrationCenterView({
       }
       return true;
     });
-  }, [scopedRegistrations, configuredEvents, eventFilter, plantelFilter, levelFilter, mjsFilter, searchQuery]);
+  }, [
+    scopedRegistrations,
+    configuredEvents,
+    eventFilter,
+    archivedRegsMap,
+    showArchivedEvents,
+    plantelFilter,
+    levelFilter,
+    mjsFilter,
+    searchQuery,
+  ]);
 
   const attendedCount = useMemo(
     () => filteredRegistrations.filter((r) => r.attended).length,
@@ -857,144 +929,225 @@ export function RegistrationCenterView({
         </section>
       )}
 
-      {/* Eventos con inscripción configurada */}
+      {/* Eventos con inscripción configurada + Histórico */}
       {configuredEvents.length > 0 && (
         <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 shadow-card space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Sparkles className="h-4 w-4 text-emerald-600" />
               <h2 className="text-sm font-black text-pastoral-deep">
-                Eventos con Registro Configurado ({configuredEvents.length})
+                {showArchivedEvents
+                  ? `Histórico · Inscripciones Archivadas (${archivedConfiguredEvents.length})`
+                  : `Eventos con Registro Configurado (${activeConfiguredEvents.length})`}
               </h2>
+              <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchivedEvents(false);
+                    setEventFilter('');
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    !showArchivedEvents
+                      ? 'bg-white text-pastoral-deep shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Activos ({activeConfiguredEvents.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchivedEvents(true);
+                    setEventFilter('');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    showArchivedEvents
+                      ? 'bg-slate-800 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Archive className="h-3 w-3" />
+                  <span>Archivados ({archivedConfiguredEvents.length})</span>
+                </button>
+              </div>
             </div>
             <span className="text-xs font-semibold text-slate-400">
               Haz clic en un evento para filtrar su lista
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {configuredEvents.map((ev) => {
-              const cfg =
-                eventRegistrationConfigs[ev.id] ||
-                (ev.linkedQuickEventId ? eventRegistrationConfigs[ev.linkedQuickEventId] : null);
-              const count = scopedRegistrations.filter(
-                (r) =>
-                  r.eventId === ev.id ||
-                  (ev.linkedQuickEventId && r.eventId === ev.linkedQuickEventId)
-              ).length;
-              const cap = Number(cfg?.maxCapacity || 0);
-              const isSelected = eventFilter === ev.id;
-              return (
-                <div
-                  key={ev.id}
-                  onClick={() => handleSelectEvent(ev.id)}
-                  className={`cursor-pointer rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
-                    isSelected
-                      ? 'bg-pastoral/10 border-pastoral ring-2 ring-pastoral/20 shadow-sm'
-                      : 'bg-slate-50 border-slate-200 hover:border-pastoral/50 hover:bg-white'
-                  }`}
+          {visibleConfiguredEvents.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center space-y-2">
+              <p className="text-xs sm:text-sm font-bold text-slate-600">
+                {showArchivedEvents
+                  ? 'Aún no hay inscripciones archivadas.'
+                  : 'No hay eventos de inscripción activos mostrados.'}
+              </p>
+              {!showArchivedEvents && archivedConfiguredEvents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedEvents(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-700"
                 >
-                  <div className="text-left min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
-                          }`}
-                        >
-                          {ev.plantel || 'General'}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            cfg?.enabled
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-200 text-slate-600'
-                          }`}
-                        >
-                          {cfg?.enabled ? 'Abierta' : 'Cerrada'}
-                        </span>
-                        <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 text-[10px] font-extrabold">
-                          {cap > 0 ? `${count} / ${cap}` : `${count} inscritos`}
-                        </span>
-                      </div>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                          isSelected
-                            ? 'bg-pastoral text-white'
-                            : 'bg-white border border-slate-200 text-slate-500'
-                        }`}
-                      >
-                        {isSelected ? '✓ Seleccionada' : 'Ver lista →'}
-                      </span>
-                    </div>
-                    <div className="text-sm font-extrabold text-slate-900 truncate mt-1.5">
-                      {ev.title}
-                    </div>
-                    {ev.date && (
-                      <div className="text-[11px] font-semibold text-slate-400 mt-0.5">
-                        {ev.date}
-                      </div>
-                    )}
-                  </div>
-
+                  <Archive className="h-3.5 w-3.5" />
+                  <span>Ver {archivedConfiguredEvents.length} archivado(s)</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {visibleConfiguredEvents.map((ev) => {
+                const archived = isEventArchived(ev);
+                const cfg =
+                  eventRegistrationConfigs[ev.id] ||
+                  (ev.linkedQuickEventId ? eventRegistrationConfigs[ev.linkedQuickEventId] : null);
+                const count = scopedRegistrations.filter(
+                  (r) =>
+                    r.eventId === ev.id ||
+                    (ev.linkedQuickEventId && r.eventId === ev.linkedQuickEventId)
+                ).length;
+                const cap = Number(cfg?.maxCapacity || 0);
+                const isSelected = eventFilter === ev.id;
+                return (
                   <div
-                    className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70"
-                    onClick={(e) => e.stopPropagation()}
+                    key={ev.id}
+                    onClick={() => handleSelectEvent(ev.id)}
+                    className={`cursor-pointer rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                      isSelected
+                        ? 'bg-pastoral/10 border-pastoral ring-2 ring-pastoral/20 shadow-sm'
+                        : 'bg-slate-50 border-slate-200 hover:border-pastoral/50 hover:bg-white'
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {onOpenRegistration && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRegistration(ev)}
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold"
+                    <div className="text-left min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                              PLANTEL_BADGE_STYLES[ev.plantel] || PLANTEL_BADGE_STYLES.General
+                            }`}
+                          >
+                            {ev.plantel || 'General'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              archived
+                                ? 'bg-amber-100 text-amber-800'
+                                : cfg?.enabled
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {archived ? 'Archivado' : cfg?.enabled ? 'Abierta' : 'Cerrada'}
+                          </span>
+                          <span className="rounded-full bg-pastoral/10 text-pastoral px-2 py-0.5 text-[10px] font-extrabold">
+                            {cap > 0 ? `${count} / ${cap}` : `${count} inscritos`}
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                            isSelected
+                              ? 'bg-pastoral text-white'
+                              : 'bg-white border border-slate-200 text-slate-500'
+                          }`}
                         >
-                          <QrCode className="h-3.5 w-3.5" />
-                          <span>Configurar / QR</span>
-                        </button>
+                          {isSelected ? '✓ Seleccionada' : 'Ver lista →'}
+                        </span>
+                      </div>
+                      <div className="text-sm font-extrabold text-slate-900 truncate mt-1.5">
+                        {ev.title}
+                      </div>
+                      {ev.date && (
+                        <div className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                          {ev.date}
+                        </div>
                       )}
-                      {cfg?.accessPass?.enabled && (
-                        <>
+                    </div>
+
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200/70"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onOpenRegistration && (
                           <button
                             type="button"
-                            onClick={() => setScannerTarget({ event: ev, config: cfg })}
-                            className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs"
+                            onClick={() => onOpenRegistration(ev)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-extrabold"
                           >
-                            <ScanLine className="h-3.5 w-3.5" />
-                            <span>Escáner Puerta</span>
+                            <QrCode className="h-3.5 w-3.5" />
+                            <span>Configurar / QR</span>
                           </button>
-                          <a
-                            href={`${window.location.origin}/#guia-familias`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 px-2.5 py-1.5 text-[11px] font-extrabold"
-                            title="Abrir Guía para Familias / Guardar PDF"
+                        )}
+                        {cfg?.accessPass?.enabled && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setScannerTarget({ event: ev, config: cfg })}
+                              className="inline-flex items-center gap-1 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-2.5 py-1.5 text-[11px] font-extrabold shadow-xs"
+                            >
+                              <ScanLine className="h-3.5 w-3.5" />
+                              <span>Escáner Puerta</span>
+                            </button>
+                            <a
+                              href={`${window.location.origin}/#guia-familias`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 px-2.5 py-1.5 text-[11px] font-extrabold"
+                              title="Abrir Guía para Familias / Guardar PDF"
+                            >
+                              <FileCheck2 className="h-3.5 w-3.5" />
+                              <span>Guía Familias</span>
+                            </a>
+                          </>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {onSavePortalSettings && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleArchiveEvent(ev)}
+                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                              archived
+                                ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white'
+                                : 'border-amber-200 bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white'
+                            }`}
+                            title={
+                              archived
+                                ? 'Restaurar inscripción a activas'
+                                : 'Archivar inscripción pasada (conserva lista e historial)'
+                            }
                           >
-                            <FileCheck2 className="h-3.5 w-3.5" />
-                            <span>Guía Familias</span>
-                          </a>
-                        </>
-                      )}
+                            {archived ? (
+                              <ArchiveRestore className="h-3.5 w-3.5" />
+                            ) : (
+                              <Archive className="h-3.5 w-3.5" />
+                            )}
+                            <span>{archived ? 'Restaurar' : 'Archivar'}</span>
+                          </button>
+                        )}
+                        {canManageAll && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteTargetEvent({ ...ev, count });
+                              setConfirmPassword('');
+                              setDeleteError('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 text-[11px] font-bold transition-colors"
+                            title="Eliminar configuración y todos los inscritos de este evento (requiere contraseña)"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Eliminar</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {canManageAll && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteTargetEvent({ ...ev, count });
-                          setConfirmPassword('');
-                          setDeleteError('');
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 text-[11px] font-bold transition-colors"
-                        title="Eliminar configuración y todos los inscritos de este evento (requiere contraseña)"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Eliminar</span>
-                      </button>
-                    )}
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

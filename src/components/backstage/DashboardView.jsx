@@ -146,29 +146,35 @@ export function DashboardView({
 
   const kpis = useMemo(() => {
     const upcomingCount = unifiedEvents.filter((e) => !isPastEvent(e, todayIso)).length;
-    const inPlanningCount = cartas.filter((c) => c.status === 'En planeación').length;
-    const approvedCount = cartas.filter(
+    const activeCartas = cartas.filter((c) => !c.archived);
+    const inPlanningCount = activeCartas.filter((c) => c.status === 'En planeación').length;
+    const approvedCount = activeCartas.filter(
       (c) => c.status === 'Aprobado' || c.status === 'Realizado'
     ).length;
     const newMessagesCount = messages.filter((m) => m.status === 'Nuevo').length;
     const openTasksCount = (tasks || []).filter((t) => !t.done).length;
 
-    const regEntries = Object.values(eventRegistrationConfigs || {});
-    const openRegsCount = regEntries.filter((c) => c?.enabled).length;
+    const archivedRegsMap = portalSettings?.archivedRegistrations || {};
+    const archivedEvalsMap = portalSettings?.archivedEvaluations || {};
+    const openRegsCount = Object.entries(eventRegistrationConfigs || {}).filter(
+      ([evId, c]) => c?.enabled && !archivedRegsMap[evId]
+    ).length;
 
-    const evalEntries = Object.values(eventEvaluationConfigs || {});
-    const openEvalsCount = evalEntries.filter((c) => c?.enabled).length;
-    const cartasPendingEval = cartas.filter((c) => {
+    const openEvalsCount = Object.entries(eventEvaluationConfigs || {}).filter(
+      ([evId, c]) => c?.enabled && !archivedEvalsMap[evId]
+    ).length;
+    const cartasPendingEval = activeCartas.filter((c) => {
       if (!(c.status === 'Aprobado' || c.status === 'Realizado')) return false;
       if (!isPastEvent(c, todayIso)) return false;
       if (c.evaluation?.evaluatedAt) return false;
+      if (archivedEvalsMap[c.id]) return false;
       if (liveStats.evaluatedEventIds.has(c.id)) return false;
       if (c.linkedQuickEventId && liveStats.evaluatedEventIds.has(c.linkedQuickEventId)) return false;
       return true;
     }).length;
 
     const permitCampaigns = getAllPermitCampaigns(portalSettings);
-    const openPermitsCount = permitCampaigns.filter((c) => c?.enabled).length;
+    const openPermitsCount = permitCampaigns.filter((c) => c?.enabled && !c?.archived).length;
 
     const totalPendingApprovals = liveStats.pendingPasses + liveStats.pendingPermits;
 
@@ -325,7 +331,7 @@ export function DashboardView({
   const allPlanningCartas = useMemo(
     () =>
       cartas
-        .filter((c) => (c.status || 'En planeación') === 'En planeación')
+        .filter((c) => !c.archived && (c.status || 'En planeación') === 'En planeación')
         .sort((a, b) => (a.date || '9999-12-31').localeCompare(b.date || '9999-12-31')),
     [cartas]
   );

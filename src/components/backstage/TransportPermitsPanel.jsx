@@ -22,6 +22,8 @@ import {
   QrCode,
   Settings2,
   Plus,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import {
@@ -72,18 +74,29 @@ export function TransportPermitsPanel({
   configuredEvents = [],
   onToast,
 }) {
+  const [showArchived, setShowArchived] = useState(false);
   const campaigns = useMemo(() => getAllPermitCampaigns(portalSettings), [portalSettings]);
+  const activeCampaigns = useMemo(() => campaigns.filter((c) => !c.archived), [campaigns]);
+  const archivedCampaigns = useMemo(() => campaigns.filter((c) => Boolean(c.archived)), [campaigns]);
+  const visibleCampaigns = showArchived ? archivedCampaigns : activeCampaigns;
+
   const [selectedCampaignId, setSelectedCampaignId] = useState(
     initialCampaignId || 'semana-cultural'
   );
   useEffect(() => {
     if (initialCampaignId) {
       setSelectedCampaignId(initialCampaignId);
+      const target = campaigns.find((c) => c.id === initialCampaignId);
+      if (target) setShowArchived(Boolean(target.archived));
     }
-  }, [initialCampaignId]);
+  }, [initialCampaignId, campaigns]);
   const settings = useMemo(
-    () => campaigns.find((c) => c.id === selectedCampaignId) || campaigns[0] || DEFAULT_TRANSPORT_SETTINGS,
-    [campaigns, selectedCampaignId]
+    () =>
+      visibleCampaigns.find((c) => c.id === selectedCampaignId) ||
+      visibleCampaigns[0] ||
+      campaigns[0] ||
+      DEFAULT_TRANSPORT_SETTINGS,
+    [visibleCampaigns, campaigns, selectedCampaignId]
   );
   const isRetiro = settings.templateType === 'retiro';
 
@@ -301,6 +314,23 @@ export function TransportPermitsPanel({
       next.enabled
         ? 'Formulario de permiso abierto a papás'
         : 'Formulario de permiso cerrado'
+    );
+  };
+
+  const handleToggleArchiveCampaign = (campaign) => {
+    if (!onSavePortalSettings || !campaign) return;
+    const nextArchived = !campaign.archived;
+    persistCampaign({
+      ...campaign,
+      archived: nextArchived,
+      archivedAt: nextArchived ? new Date().toISOString() : null,
+      enabled: nextArchived ? false : Boolean(campaign.enabled),
+    });
+    onToast?.(
+      nextArchived
+        ? `"${campaign.eventTitle}" archivado (disponible en Archivados)`
+        : `"${campaign.eventTitle}" restaurado a permisos activos`,
+      nextArchived ? 'info' : 'success'
     );
   };
 
@@ -795,13 +825,40 @@ export function TransportPermitsPanel({
 
   return (
     <div className="space-y-5">
-      {/* Selector de Campañas / Permisos + Botón Nuevo Permiso */}
+      {/* Selector de Campañas / Permisos + Botón Nuevo Permiso + Histórico */}
       <section className="rounded-3xl bg-white border border-slate-200 p-4 shadow-card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
-              Permisos y Cartas Responsivas Activas ({campaigns.length})
+              {showArchived
+                ? `Histórico · Permisos Archivados (${archivedCampaigns.length})`
+                : `Permisos y Cartas Responsivas Activas (${activeCampaigns.length})`}
             </h2>
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200/80">
+              <button
+                type="button"
+                onClick={() => setShowArchived(false)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  !showArchived
+                    ? 'bg-white text-pastoral-deep shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Activos ({activeCampaigns.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowArchived(true)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  showArchived
+                    ? 'bg-slate-800 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Archive className="h-3 w-3" />
+                <span>Archivados ({archivedCampaigns.length})</span>
+              </button>
+            </div>
           </div>
           {onSavePortalSettings && (
             <button
@@ -817,65 +874,122 @@ export function TransportPermitsPanel({
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {campaigns.map((c) => {
-            const active = c.id === settings.id;
-            const count = permits.filter(
-              (p) => getPermitCampaignId(p) === c.id && p.approvalStatus !== 'rejected'
-            ).length;
-            return (
-              <div
-                key={c.id}
-                onClick={() => {
-                  setSelectedCampaignId(c.id);
-                  setModeFilter('Todos');
-                }}
-                className={`cursor-pointer rounded-2xl border p-3 transition flex items-start justify-between gap-2 ${
-                  active
-                    ? 'bg-indigo-50/80 border-pastoral ring-2 ring-pastoral/20'
-                    : 'bg-slate-50/70 border-slate-200 hover:border-slate-300'
-                }`}
+
+        {visibleCampaigns.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center space-y-2">
+            <p className="text-xs sm:text-sm font-bold text-slate-600">
+              {showArchived
+                ? 'Aún no hay permisos archivados.'
+                : 'No hay permisos activos en este momento.'}
+            </p>
+            {!showArchived && archivedCampaigns.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowArchived(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-700"
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                        c.templateType === 'retiro'
-                          ? 'bg-violet-100 text-violet-800'
-                          : 'bg-blue-100 text-blue-800'
-                      }`}
-                    >
-                      {c.templateType === 'retiro' ? 'Retiro / Experiencia' : 'Semana Cultural'}
-                    </span>
-                    <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                      {count} firmados
-                    </span>
+                <Archive className="h-3.5 w-3.5" />
+                <span>Ver {archivedCampaigns.length} permiso(s) archivado(s)</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {visibleCampaigns.map((c) => {
+              const active = c.id === settings.id;
+              const count = permits.filter(
+                (p) => getPermitCampaignId(p) === c.id && p.approvalStatus !== 'rejected'
+              ).length;
+              return (
+                <div
+                  key={c.id}
+                  onClick={() => {
+                    setSelectedCampaignId(c.id);
+                    setModeFilter('Todos');
+                  }}
+                  className={`cursor-pointer rounded-2xl border p-3 transition flex items-start justify-between gap-2 ${
+                    active
+                      ? c.archived
+                        ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-400/25'
+                        : 'bg-indigo-50/80 border-pastoral ring-2 ring-pastoral/20'
+                      : 'bg-slate-50/70 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          c.templateType === 'retiro'
+                            ? 'bg-violet-100 text-violet-800'
+                            : 'bg-blue-100 text-blue-800'
+                        }`}
+                      >
+                        {c.templateType === 'retiro' ? 'Retiro / Experiencia' : 'Semana Cultural'}
+                      </span>
+                      <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                        {count} firmados
+                      </span>
+                      {c.archived && (
+                        <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-black">
+                          Archivado
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs sm:text-sm font-black text-slate-900 mt-1 truncate">
+                      {c.eventTitle}
+                    </div>
+                    {c.eventDatesText && (
+                      <div className="text-[11px] text-slate-500 truncate">{c.eventDatesText}</div>
+                    )}
                   </div>
-                  <div className="text-xs sm:text-sm font-black text-slate-900 mt-1 truncate">
-                    {c.eventTitle}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onSavePortalSettings && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleArchiveCampaign(c);
+                        }}
+                        className={`p-1 rounded-lg transition-colors ${
+                          c.archived
+                            ? 'text-emerald-700 hover:bg-emerald-100'
+                            : 'text-slate-400 hover:text-amber-700 hover:bg-amber-50'
+                        }`}
+                        title={
+                          c.archived
+                            ? 'Restaurar permiso a activos'
+                            : 'Archivar permiso (mover a Histórico)'
+                        }
+                      >
+                        {c.archived ? (
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                        ) : (
+                          <Archive className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                    {c.id !== 'semana-cultural' && onSavePortalSettings && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteCampaign(c);
+                        }}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Eliminar campaña permanentemente"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                  {c.eventDatesText && (
-                    <div className="text-[11px] text-slate-500 truncate">{c.eventDatesText}</div>
-                  )}
                 </div>
-                {c.id !== 'semana-cultural' && onSavePortalSettings && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteCampaign(c);
-                    }}
-                    className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0"
-                    title="Quitar permiso"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
+      {visibleCampaigns.length > 0 && (
+        <>
       {/* Tarjeta superior: Enlace para papás + Escáner Entrada/Salida */}
       <section className="rounded-3xl bg-gradient-to-br from-[#141D4F] via-[#2B3890] to-[#3B4EC0] text-white p-5 shadow-card">
         <div className="flex flex-col md:flex-row items-center gap-5">
@@ -960,17 +1074,35 @@ export function TransportPermitsPanel({
                 <span>Guía Familias</span>
               </a>
               {onSavePortalSettings && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftSettings(settings);
-                    setConfigOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3 py-2"
-                >
-                  <Settings2 className="h-3.5 w-3.5" />
-                  <span>Configurar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftSettings(settings);
+                      setConfigOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs px-3 py-2"
+                  >
+                    <Settings2 className="h-3.5 w-3.5" />
+                    <span>Configurar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleArchiveCampaign(settings)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl font-bold text-xs px-3 py-2 ${
+                      settings.archived
+                        ? 'bg-emerald-500/30 hover:bg-emerald-500/45 text-emerald-100'
+                        : 'bg-white/15 hover:bg-amber-500/35 text-white'
+                    }`}
+                  >
+                    {settings.archived ? (
+                      <ArchiveRestore className="h-3.5 w-3.5" />
+                    ) : (
+                      <Archive className="h-3.5 w-3.5" />
+                    )}
+                    <span>{settings.archived ? 'Restaurar' : 'Archivar'}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1526,6 +1658,8 @@ export function TransportPermitsPanel({
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {/* Modal Confirmación Marcado Masivo (Salida / Regreso para todos) */}

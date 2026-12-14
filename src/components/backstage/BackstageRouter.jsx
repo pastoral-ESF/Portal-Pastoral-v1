@@ -252,6 +252,8 @@ export function BackstageRouter({
           templates={db.evaluationTemplates || []}
           customEvaluations={db.customEvaluations || []}
           eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
+          portalSettings={db.portalSettings}
+          onSavePortalSettings={handlers.handleSavePortalSettings}
           canEditTemplates={isFullAdmin}
           restrictedPlantel={auxPlantel}
           onSaveTemplates={handlers.handleSaveEvaluationTemplates}

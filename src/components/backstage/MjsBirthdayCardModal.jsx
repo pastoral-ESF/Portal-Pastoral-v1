@@ -181,8 +181,8 @@ export function MjsBirthdayCardModal({ open, onClose, member, onToast }) {
 
       const [memberImg, esferLogo, pastoralLogo, mjsLogo, assocLogo] = await Promise.all([
         loadImageSafe(member.photoDataUrl),
-        loadImageSafe('/assets/logo-esfer.png'),
-        loadImageSafe('/assets/logo-pastoral.png'),
+        loadImageSafe('/assets/logo-esfer.webp'),
+        loadImageSafe('/assets/logo-pastoral.webp'),
         loadImageSafe(MJS_MAIN_LOGO),
         loadImageSafe(assocLogoSrc),
       ]);

@@ -39,8 +39,8 @@ function getInlineLogos() {
   if (!cachedLogosPromise) {
     const base = import.meta.env.BASE_URL || '/';
     cachedLogosPromise = Promise.all([
-      imageUrlToDataUri(`${base}assets/logo-esfer.png`, 140),
-      imageUrlToDataUri(`${base}assets/logo-pastoral.png`, 140),
+      imageUrlToDataUri(`${base}assets/logo-esfer.webp`, 140),
+      imageUrlToDataUri(`${base}assets/logo-pastoral.webp`, 140),
     ]).then(([esfer, pastoral]) => ({ esfer, pastoral }));
   }
   return cachedLogosPromise;

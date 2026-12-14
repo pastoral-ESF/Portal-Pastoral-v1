@@ -923,7 +923,7 @@ export function MjsStudyPanel({
           <div className="max-w-xl w-full text-center space-y-5">
             <div className="flex items-center justify-center gap-3">
               <LogoImage
-                src="/logo-pastoral.png"
+                type="pastoral"
                 alt="Pastoral ESFER"
                 className="h-12 w-12 rounded-xl bg-white p-1.5 object-contain"
               />

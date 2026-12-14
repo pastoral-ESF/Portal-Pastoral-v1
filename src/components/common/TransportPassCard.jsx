@@ -200,8 +200,8 @@ export function openWindshieldPlacardPrint(permit) {
   <div class="card">
     <div class="top">
       <div class="logos">
-        <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
-        <img src="${origin}/assets/logo-pastoral.png" alt="Pastoral" />
+        <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
+        <img src="${origin}/assets/logo-pastoral.webp" alt="Pastoral" />
       </div>
       <div class="tag">AUTO PROPIO AUTORIZADO · ${escapeHtml(permit.eventTitle || 'SEMANA CULTURAL')}</div>
     </div>
@@ -256,8 +256,8 @@ export function TransportPassCard({ permit }) {
       const ctx = canvas.getContext('2d');
 
       const [esferLogo, pastoralLogo, qrImg] = await Promise.all([
-        loadImg('/assets/logo-esfer.png'),
-        loadImg('/assets/logo-pastoral.png'),
+        loadImg('/assets/logo-esfer.webp'),
+        loadImg('/assets/logo-pastoral.webp'),
         loadImg(buildQrImageUrl(qrPayload, 280)),
       ]);
       if (cancelled) return;

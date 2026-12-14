@@ -72,12 +72,12 @@ function openFamilyGuidePrintWindow({ eventTitle, permDates, permitUrl, accessPa
 </head>
 <body>
   <div class="hdr">
-    <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
+    <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
     <div class="hdr-mid">
       <div class="tag">Guía Rápida para Familias · ${esc(eventTitle)}</div>
       <h1>Permisos de Traslado y Pases de Acceso Digitales</h1>
     </div>
-    <img src="${origin}/assets/logo-pastoral.png" alt="Pastoral" />
+    <img src="${origin}/assets/logo-pastoral.webp" alt="Pastoral" />
   </div>
 
   <div class="sec">
@@ -212,12 +212,12 @@ function openRetiroGuidePrintWindow({ campaign, permitUrl }) {
 </head>
 <body>
   <div class="hdr">
-    <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
+    <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
     <div class="hdr-mid">
       <div class="tag">Guía Rápida para Familias · Experiencia Pastoral</div>
       <h1>${esc(title)}</h1>
     </div>
-    <img src="${origin}/assets/logo-pastoral.png" alt="Pastoral" />
+    <img src="${origin}/assets/logo-pastoral.webp" alt="Pastoral" />
   </div>
 
   <div class="sec">

@@ -99,12 +99,12 @@ export function openPayrollReportPrintWindow(report, coordinatorName = '') {
 </head>
 <body>
   <div class="hdr">
-    <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
+    <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
     <div class="hdr-mid">
       <div class="tag">Departamento de Pastoral · ESFER Salesianos Chihuahua</div>
       <h1>Reporte de Puntualidad y Asistencia</h1>
     </div>
-    <img src="${origin}/assets/logo-pastoral.png" alt="Pastoral" onload="setTimeout(()=>window.print(), 250)" />
+    <img src="${origin}/assets/logo-pastoral.webp" alt="Pastoral" onload="setTimeout(()=>window.print(), 250)" />
   </div>
 
   <div class="meta-bar">

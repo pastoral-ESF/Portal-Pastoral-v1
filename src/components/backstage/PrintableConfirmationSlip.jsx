@@ -30,14 +30,14 @@ function renderSingleSlipHtml(rec, folio, origin, copyLabel = '') {
     <div class="slip">
       <div class="slip-header">
         <div class="logo-left">
-          <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
+          <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
         </div>
         <div class="title-center">
           <h1>Papeleta de Pago</h1>
           <div class="subtitle">Sacramento de la Confirmación 2027</div>
         </div>
         <div class="logo-right">
-          <img src="${origin}/assets/logo-pastoral.png" alt="Departamento de Pastoral" />
+          <img src="${origin}/assets/logo-pastoral.webp" alt="Departamento de Pastoral" />
         </div>
       </div>
 

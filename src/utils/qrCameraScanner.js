@@ -1,7 +1,13 @@
 // Helper universal de lectura QR desde <video> (compatible con iPhone Safari/Chrome iOS, Android y Desktop)
 // Usa BarcodeDetector nativo cuando existe (QR + Code39 + Code128) y cae automáticamente a jsQR en iOS/Firefox.
 
-import jsQR from 'jsqr';
+let jsQrLoader = null;
+function loadJsQr() {
+  if (!jsQrLoader) {
+    jsQrLoader = import('jsqr').then((m) => m.default || m);
+  }
+  return jsQrLoader;
+}
 
 export function createVideoQrReader() {
   let nativeDetector = null;
@@ -52,6 +58,7 @@ export function createVideoQrReader() {
 
       ctx.drawImage(videoEl, 0, 0, w, h);
       const imageData = ctx.getImageData(0, 0, w, h);
+      const jsQR = await loadJsQr();
       const decoded = jsQR(imageData.data, w, h, {
         inversionAttempts: 'dontInvert',
       });

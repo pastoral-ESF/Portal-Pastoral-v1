@@ -1,18 +1,18 @@
 // Logos oficiales del Movimiento Juvenil Salesiano (MJS) y sus asociaciones.
 // Forofos y ECOS no tienen logo propio y retornan null para mostrar insignia alternativa.
 
-export const MJS_MAIN_LOGO = '/logos/mjs/mjs.png';
+export const MJS_MAIN_LOGO = '/logos/mjs/mjs.webp';
 
 const ASSOCIATION_LOGO_RULES = [
-  { pattern: /\bads\b|domingo savio/, src: '/logos/mjs/ads.png' },
-  { pattern: /\bpdb\b|pandillas/, src: '/logos/mjs/pdb.png' },
-  { pattern: /acolit/, src: '/logos/mjs/acolitos.png' },
-  { pattern: /coro/, src: '/logos/mjs/coros.png' },
-  { pattern: /realsa|representantes/, src: '/logos/mjs/realsa.png' },
-  { pattern: /grumis/, src: '/logos/mjs/grumis.png' },
-  { pattern: /forofos/, src: '/logos/mjs/forofos.png' },
-  { pattern: /\becos\b/, src: '/logos/mjs/ecos.png' },
-  { pattern: /\bcjdb\b|centro juvenil/, src: '/logos/mjs/cjdb.png' },
+  { pattern: /\bads\b|domingo savio/, src: '/logos/mjs/ads.webp' },
+  { pattern: /\bpdb\b|pandillas/, src: '/logos/mjs/pdb.webp' },
+  { pattern: /acolit/, src: '/logos/mjs/acolitos.webp' },
+  { pattern: /coro/, src: '/logos/mjs/coros.webp' },
+  { pattern: /realsa|representantes/, src: '/logos/mjs/realsa.webp' },
+  { pattern: /grumis/, src: '/logos/mjs/grumis.webp' },
+  { pattern: /forofos/, src: '/logos/mjs/forofos.webp' },
+  { pattern: /\becos\b/, src: '/logos/mjs/ecos.webp' },
+  { pattern: /\bcjdb\b|centro juvenil/, src: '/logos/mjs/cjdb.webp' },
 ];
 
 export function getMjsAssociationLogo(name = '') {

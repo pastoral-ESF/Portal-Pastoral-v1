@@ -38,7 +38,6 @@ import {
   MJS_GAME_MOMENTS,
   getLevelsForSession,
 } from '../../services/mjsSessionService';
-import { importMjsSessionFromDocx } from '../../utils/docxMjsSessionImporter';
 
 const SESSION_DRAFT_KEY = 'portal_pastoral_mjs_session_draft_v1';
 
@@ -292,6 +291,7 @@ export function MjsSessionPlannerPanel({
     if (!file) return;
     setImportingWord(true);
     try {
+      const { importMjsSessionFromDocx } = await import('../../utils/docxMjsSessionImporter');
       const parsed = await importMjsSessionFromDocx(file);
       const assocChoice =
         isAnimador && allowedAssociations.length > 0 && !allowedAssociations.includes(parsed.association)

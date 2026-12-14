@@ -28,7 +28,6 @@ import {
 import { PlantaFisicaModal } from './PlantaFisicaModal';
 import { Modal } from '../common/Modal';
 import { authService } from '../../services/authService';
-import { parseCartaDocxFile } from '../../utils/docxCartaImporter';
 import {
   CARTA_PLANTEL_OPTIONS,
   ACTIVITY_STATUSES,
@@ -390,6 +389,7 @@ export function CartaPlannerView({
     setDocxImportError('');
     setImportingDocx(true);
     try {
+      const { parseCartaDocxFile } = await import('../../utils/docxCartaImporter');
       const parsed = await parseCartaDocxFile(file);
       const base = createBlankCarta('PEPSAL-FE', restrictedPlantel || parsed.plantel || 'Glandorff');
       const nextForm = {

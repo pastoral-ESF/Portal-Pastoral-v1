@@ -6,7 +6,7 @@ export function LogoImage({ type = 'pastoral', className = 'h-10 w-auto', alt })
 
   const baseUrl = import.meta.env.BASE_URL || './';
   const src =
-    type === 'esfer' ? `${baseUrl}assets/logo-esfer.png` : `${baseUrl}assets/logo-pastoral.png`;
+    type === 'esfer' ? `${baseUrl}assets/logo-esfer.webp` : `${baseUrl}assets/logo-pastoral.webp`;
   const defaultAlt =
     type === 'esfer' ? 'ESFER Salesianos' : 'Pastoral ESFER Salesianos';
 

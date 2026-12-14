@@ -113,12 +113,12 @@ export function openSignedTransportLetterPrint(permit, settings = {}) {
 </head>
 <body>
   <div class="hdr">
-    <img src="${origin}/assets/logo-esfer.png" alt="ESFER Salesianos" />
+    <img src="${origin}/assets/logo-esfer.webp" alt="ESFER Salesianos" />
     <div style="text-align:center;">
       <div style="font-size:11px;font-weight:800;color:#2B3890;">FOLIO: ${esc(permit.permitCode || permit.id)}</div>
       <div style="font-size:10px;color:#64748b;">Departamento de Pastoral · Chihuahua, Chih.</div>
     </div>
-    <img src="${origin}/assets/logo-pastoral.png" alt="Pastoral" />
+    <img src="${origin}/assets/logo-pastoral.webp" alt="Pastoral" />
   </div>
 
   <h1>${esc(title)}</h1>

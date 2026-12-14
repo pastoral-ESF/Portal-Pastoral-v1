@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import {
   CheckCircle2,
   Send,
@@ -57,8 +57,19 @@ const REGISTRATION_PROFILE_OPTIONS = [
 ];
 
 const EMERGENCY_RELATIONSHIPS = ['Mamá', 'Papá', 'Hermano(a)', 'Tutor / Abuelo(a)', 'Otro'];
-import { formatPermissionDateLabel } from '../backstage/PrintablePermissionSlip';
-import { PublicAccessPassFormView } from './PublicAccessPassFormView';
+const PERMISSION_MONTH_NAMES = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+function formatPermissionDateLabel(dateStr = '') {
+  if (!dateStr) return 'en la fecha indicada';
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  return `el día ${d} de ${PERMISSION_MONTH_NAMES[(m || 1) - 1]} de ${y}`;
+}
+const PublicAccessPassFormView = lazy(() =>
+  import('./PublicAccessPassFormView').then((m) => ({ default: m.PublicAccessPassFormView }))
+);
 
 const PLANTEL_OPTIONS = [
   'Glandorff',
@@ -213,11 +224,13 @@ export function PublicRegistrationView({
   // Modalidad especial: Pase de Acceso Digital con Foto, QR y Código de Barras
   if (event && config?.enabled && !isFull && !isExpired && config?.accessPass?.enabled) {
     return (
-      <PublicAccessPassFormView
-        event={event}
-        config={config}
-        portalSettings={portalSettings}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 text-xs font-bold text-slate-500">Cargando formulario de pase...</div>}>
+        <PublicAccessPassFormView
+          event={event}
+          config={config}
+          portalSettings={portalSettings}
+        />
+      </Suspense>
     );
   }
 

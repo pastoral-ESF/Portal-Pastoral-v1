@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, Suspense, lazy } from 'react';
 import { ROLES, isFullAdminRole, isPastoralTeamRole } from './constants/config';
 import { storageService, buildUnifiedCalendarEvents } from './services/storageService';
 import { authService } from './services/authService';
@@ -13,58 +13,74 @@ import { PublicHeader } from './components/layout/PublicHeader';
 import { PublicMobileNav } from './components/layout/PublicMobileNav';
 import { BackstageShell } from './components/layout/BackstageShell';
 
-// Vistas Públicas
+const lazyNamed = (loader, exportName) =>
+  lazy(() => loader().then((m) => ({ default: m[exportName] })));
+
+function LazyViewFallback() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center p-6">
+      <div className="flex items-center gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm">
+        <div className="h-5 w-5 rounded-full border-2 border-pastoral/20 border-t-pastoral animate-spin" />
+        <span className="text-xs font-bold text-slate-600">Cargando módulo...</span>
+      </div>
+    </div>
+  );
+}
+
+// Vistas Públicas principales (carga inmediata en móvil)
 import { HomeView } from './components/public/HomeView';
 import { PublicCalendarView } from './components/public/PublicCalendarView';
-import { MjsDirectoryView } from './components/public/MjsDirectoryView';
-import { SacramentsView } from './components/public/SacramentsView';
-import { MultimediaView } from './components/public/MultimediaView';
-import { AccompanimentBoxView } from './components/public/AccompanimentBoxView';
-import { VafejeView } from './components/public/VafejeView';
-import { PublicEvaluationView } from './components/public/PublicEvaluationView';
 import { PublicRegistrationView } from './components/public/PublicRegistrationView';
-import { PublicMarcoFormativoView } from './components/public/PublicMarcoFormativoView';
-import { PublicMjsDirectoryFormView } from './components/public/PublicMjsDirectoryFormView';
-import { PublicMjsStudyView } from './components/public/PublicMjsStudyView';
-import { PublicGateScannerView } from './components/public/PublicGateScannerView';
-import { PublicPassViewerView } from './components/public/PublicPassViewerView';
-import { PublicTransportPermitView } from './components/public/PublicTransportPermitView';
-import { PublicTransportGateView } from './components/public/PublicTransportGateView';
-import { PublicFamilyGuideView } from './components/public/PublicFamilyGuideView';
-import { PublicMyPassesView } from './components/public/PublicMyPassesView';
-import { PublicUniversalGateView } from './components/public/PublicUniversalGateView';
-import { PublicManifestGateView } from './components/public/PublicManifestGateView';
 
-// Vistas Backstage
-import { BackstageGate } from './components/backstage/BackstageGate';
-import { DashboardView } from './components/backstage/DashboardView';
-import { TasksView } from './components/backstage/TasksView';
-import { CartaPlannerView } from './components/backstage/CartaPlannerView';
-import { PepsalView } from './components/backstage/PepsalView';
-import { MarcoFormativoView } from './components/backstage/MarcoFormativoView';
-import { MjsManagementView } from './components/backstage/MjsManagementView';
-import { PayrollAttendanceView } from './components/backstage/PayrollAttendanceView';
-import { SacramentsAdminView } from './components/backstage/SacramentsAdminView';
-import { PrintableCarta } from './components/backstage/PrintableCarta';
-import { PrintablePlantaFisica } from './components/backstage/PrintablePlantaFisica';
-import { PrintableEvaluationReport } from './components/backstage/PrintableEvaluationReport';
-import { PrintableAttendanceList } from './components/backstage/PrintableAttendanceList';
-import { PrintablePermissionSlip } from './components/backstage/PrintablePermissionSlip';
-import { PrintableMarcoFormativo } from './components/backstage/PrintableMarcoFormativo';
-import { PrintableMjsSession } from './components/backstage/PrintableMjsSession';
-import { PrintableQrPoster } from './components/backstage/PrintableQrPoster';
+// Vistas Públicas secundarias / pesadas (carga diferida)
+const MjsDirectoryView = lazyNamed(() => import('./components/public/MjsDirectoryView'), 'MjsDirectoryView');
+const SacramentsView = lazyNamed(() => import('./components/public/SacramentsView'), 'SacramentsView');
+const MultimediaView = lazyNamed(() => import('./components/public/MultimediaView'), 'MultimediaView');
+const AccompanimentBoxView = lazyNamed(() => import('./components/public/AccompanimentBoxView'), 'AccompanimentBoxView');
+const VafejeView = lazyNamed(() => import('./components/public/VafejeView'), 'VafejeView');
+const PublicEvaluationView = lazyNamed(() => import('./components/public/PublicEvaluationView'), 'PublicEvaluationView');
+const PublicMarcoFormativoView = lazyNamed(() => import('./components/public/PublicMarcoFormativoView'), 'PublicMarcoFormativoView');
+const PublicMjsDirectoryFormView = lazyNamed(() => import('./components/public/PublicMjsDirectoryFormView'), 'PublicMjsDirectoryFormView');
+const PublicMjsStudyView = lazyNamed(() => import('./components/public/PublicMjsStudyView'), 'PublicMjsStudyView');
+const PublicGateScannerView = lazyNamed(() => import('./components/public/PublicGateScannerView'), 'PublicGateScannerView');
+const PublicPassViewerView = lazyNamed(() => import('./components/public/PublicPassViewerView'), 'PublicPassViewerView');
+const PublicTransportPermitView = lazyNamed(() => import('./components/public/PublicTransportPermitView'), 'PublicTransportPermitView');
+const PublicTransportGateView = lazyNamed(() => import('./components/public/PublicTransportGateView'), 'PublicTransportGateView');
+const PublicFamilyGuideView = lazyNamed(() => import('./components/public/PublicFamilyGuideView'), 'PublicFamilyGuideView');
+const PublicMyPassesView = lazyNamed(() => import('./components/public/PublicMyPassesView'), 'PublicMyPassesView');
+const PublicUniversalGateView = lazyNamed(() => import('./components/public/PublicUniversalGateView'), 'PublicUniversalGateView');
+const PublicManifestGateView = lazyNamed(() => import('./components/public/PublicManifestGateView'), 'PublicManifestGateView');
+
+// Vistas Backstage (carga diferida)
+const BackstageGate = lazyNamed(() => import('./components/backstage/BackstageGate'), 'BackstageGate');
+const DashboardView = lazyNamed(() => import('./components/backstage/DashboardView'), 'DashboardView');
+const TasksView = lazyNamed(() => import('./components/backstage/TasksView'), 'TasksView');
+const CartaPlannerView = lazyNamed(() => import('./components/backstage/CartaPlannerView'), 'CartaPlannerView');
+const PepsalView = lazyNamed(() => import('./components/backstage/PepsalView'), 'PepsalView');
+const MarcoFormativoView = lazyNamed(() => import('./components/backstage/MarcoFormativoView'), 'MarcoFormativoView');
+const MjsManagementView = lazyNamed(() => import('./components/backstage/MjsManagementView'), 'MjsManagementView');
+const PayrollAttendanceView = lazyNamed(() => import('./components/backstage/PayrollAttendanceView'), 'PayrollAttendanceView');
+const SacramentsAdminView = lazyNamed(() => import('./components/backstage/SacramentsAdminView'), 'SacramentsAdminView');
+const PrintableCarta = lazyNamed(() => import('./components/backstage/PrintableCarta'), 'PrintableCarta');
+const PrintablePlantaFisica = lazyNamed(() => import('./components/backstage/PrintablePlantaFisica'), 'PrintablePlantaFisica');
+const PrintableEvaluationReport = lazyNamed(() => import('./components/backstage/PrintableEvaluationReport'), 'PrintableEvaluationReport');
+const PrintableAttendanceList = lazyNamed(() => import('./components/backstage/PrintableAttendanceList'), 'PrintableAttendanceList');
+const PrintablePermissionSlip = lazyNamed(() => import('./components/backstage/PrintablePermissionSlip'), 'PrintablePermissionSlip');
+const PrintableMarcoFormativo = lazyNamed(() => import('./components/backstage/PrintableMarcoFormativo'), 'PrintableMarcoFormativo');
+const PrintableMjsSession = lazyNamed(() => import('./components/backstage/PrintableMjsSession'), 'PrintableMjsSession');
+const PrintableQrPoster = lazyNamed(() => import('./components/backstage/PrintableQrPoster'), 'PrintableQrPoster');
 import { buildQrImageUrl } from './services/evaluationService';
-import { CalendarManagerView } from './components/backstage/CalendarManagerView';
-import { EvaluationCenterView } from './components/backstage/EvaluationCenterView';
-import { EventEvaluationModal } from './components/backstage/EventEvaluationModal';
-import { RegistrationCenterView } from './components/backstage/RegistrationCenterView';
-import { EventRegistrationModal } from './components/backstage/EventRegistrationModal';
-import { MjsRepositoryView } from './components/backstage/MjsRepositoryView';
-import { AdminPanelView } from './components/backstage/AdminPanelView';
-import { PortalContentEditorView } from './components/backstage/PortalContentEditorView';
-import { UsersProfileView } from './components/backstage/UsersProfileView';
-import { AuditLogView } from './components/backstage/AuditLogView';
-import { NewCycleWizardModal } from './components/backstage/NewCycleWizardModal';
+const CalendarManagerView = lazyNamed(() => import('./components/backstage/CalendarManagerView'), 'CalendarManagerView');
+const EvaluationCenterView = lazyNamed(() => import('./components/backstage/EvaluationCenterView'), 'EvaluationCenterView');
+const EventEvaluationModal = lazyNamed(() => import('./components/backstage/EventEvaluationModal'), 'EventEvaluationModal');
+const RegistrationCenterView = lazyNamed(() => import('./components/backstage/RegistrationCenterView'), 'RegistrationCenterView');
+const EventRegistrationModal = lazyNamed(() => import('./components/backstage/EventRegistrationModal'), 'EventRegistrationModal');
+const MjsRepositoryView = lazyNamed(() => import('./components/backstage/MjsRepositoryView'), 'MjsRepositoryView');
+const AdminPanelView = lazyNamed(() => import('./components/backstage/AdminPanelView'), 'AdminPanelView');
+const PortalContentEditorView = lazyNamed(() => import('./components/backstage/PortalContentEditorView'), 'PortalContentEditorView');
+const UsersProfileView = lazyNamed(() => import('./components/backstage/UsersProfileView'), 'UsersProfileView');
+const AuditLogView = lazyNamed(() => import('./components/backstage/AuditLogView'), 'AuditLogView');
+const NewCycleWizardModal = lazyNamed(() => import('./components/backstage/NewCycleWizardModal'), 'NewCycleWizardModal');
 import {
   DEFAULT_ACTIVE_CYCLE,
   getItemCycle,
@@ -1259,18 +1275,21 @@ export default function App() {
   return (
     <>
       {/* Documento limpio solo visible al imprimir (Carta Descriptiva, Planta Física, Reporte o Cartel QR) */}
-      {printJob?.type === 'carta' && <PrintableCarta carta={printJob.data} />}
-      {printJob?.type === 'plantaFisica' && <PrintablePlantaFisica solicitud={printJob.data} />}
-      {printJob?.type === 'evalReport' && <PrintableEvaluationReport report={printJob.data} />}
-      {printJob?.type === 'attendanceList' && <PrintableAttendanceList report={printJob.data} />}
-      {printJob?.type === 'permissionSlip' && <PrintablePermissionSlip slip={printJob.data} />}
-      {printJob?.type === 'marcoFormativo' && <PrintableMarcoFormativo report={printJob.data} />}
-      {printJob?.type === 'mjsSession' && <PrintableMjsSession session={printJob.data} />}
-      {printJob?.type === 'qrPoster' && <PrintableQrPoster poster={printJob.data} />}
+      <Suspense fallback={null}>
+        {printJob?.type === 'carta' && <PrintableCarta carta={printJob.data} />}
+        {printJob?.type === 'plantaFisica' && <PrintablePlantaFisica solicitud={printJob.data} />}
+        {printJob?.type === 'evalReport' && <PrintableEvaluationReport report={printJob.data} />}
+        {printJob?.type === 'attendanceList' && <PrintableAttendanceList report={printJob.data} />}
+        {printJob?.type === 'permissionSlip' && <PrintablePermissionSlip slip={printJob.data} />}
+        {printJob?.type === 'marcoFormativo' && <PrintableMarcoFormativo report={printJob.data} />}
+        {printJob?.type === 'mjsSession' && <PrintableMjsSession session={printJob.data} />}
+        {printJob?.type === 'qrPoster' && <PrintableQrPoster poster={printJob.data} />}
+      </Suspense>
 
       {/* Interfaz principal oculta durante @media print */}
       <div className="no-print min-h-screen">
         <AppUpdateBanner />
+        <Suspense fallback={<LazyViewFallback />}>
         {mode === 'evaluate' && evalRoute && (() => {
           const resolvedEvent =
             [...allUnifiedEvents, ...(db.customEvaluations || [])].find(
@@ -1837,6 +1856,7 @@ export default function App() {
             onToast={addToast}
           />
         )}
+        </Suspense>
 
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>

@@ -451,7 +451,7 @@ export function TasksView({
 
     new window.Notification('Recordatorio · Pendientes Pastoral ESFER', {
       body,
-      icon: './assets/logo-pastoral.png',
+      icon: './assets/logo-pastoral.webp',
     });
 
     if (onToast) onToast('Recordatorio enviado a tus notificaciones del sistema', 'success');

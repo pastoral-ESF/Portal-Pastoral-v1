@@ -120,8 +120,8 @@ export function AccessPassCard({ record, eventTitle = '' }) {
 
       const [photoImg, esferLogo, pastoralLogo, qrImg] = await Promise.all([
         loadImageSafe(record.photoDataUrl),
-        loadImageSafe('/assets/logo-esfer.png'),
-        loadImageSafe('/assets/logo-pastoral.png'),
+        loadImageSafe('/assets/logo-esfer.webp'),
+        loadImageSafe('/assets/logo-pastoral.webp'),
         loadImageSafe(buildQrImageUrl(qrPayload, 280)),
       ]);
       if (cancelled) return;

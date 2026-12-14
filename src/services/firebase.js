@@ -5,6 +5,7 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { initializeFirestore, getFirestore } from 'firebase/firestore';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
@@ -19,12 +20,27 @@ export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId
 );
 
+const recaptchaEnterpriseSiteKey = (
+  import.meta.env.VITE_RECAPTCHA_ENTERPRISE_KEY || '6LeWjkcuAAAAAKZ3QlZuX1cctR39uJcjkGYV_b6c'
+).trim();
+
 let app = null;
 let auth = null;
 let firestoreDb = null;
+let appCheck = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+  if (typeof window !== 'undefined' && recaptchaEnterpriseSiteKey) {
+    try {
+      appCheck = initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(recaptchaEnterpriseSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch (err) {
+      console.warn('No se pudo inicializar Firebase App Check:', err);
+    }
+  }
   auth = getAuth(app);
   try {
     firestoreDb = initializeFirestore(app, {
@@ -35,4 +51,4 @@ if (isFirebaseConfigured) {
   }
 }
 
-export { app, auth, firestoreDb };
+export { app, auth, firestoreDb, appCheck };

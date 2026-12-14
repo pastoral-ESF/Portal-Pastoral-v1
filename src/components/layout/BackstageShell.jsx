@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   LayoutDashboard,
   CheckSquare,
@@ -15,11 +15,16 @@ import {
   Eye,
   LogOut,
   ChevronDown,
-  Settings2,
+  ChevronLeft,
+  ChevronRight,
+  Search,
   History,
   Sparkles,
   Users,
   Clock,
+  Menu,
+  X,
+  FolderKanban,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -33,100 +38,134 @@ export const BACKSTAGE_TABS = [
   {
     id: 'dashboard',
     label: 'Dashboard',
+    shortTag: 'INICIO',
     icon: LayoutDashboard,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'pendientes',
     label: 'Pendientes',
+    shortTag: 'PENDIENTES',
     icon: CheckSquare,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'planeador',
     label: 'Carta Descriptiva',
+    shortTag: 'CARTAS',
     icon: FileText,
-    roles: PASTORAL_TEAM,
-  },
-  {
-    id: 'pepsal',
-    label: 'PEPSAL',
-    icon: BookMarked,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'calendario',
     label: 'Calendarios',
+    shortTag: 'CALENDARIO',
     icon: CalendarDays,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'inscripciones',
     label: 'Inscripciones',
+    shortTag: 'INSCRIPCIONES',
     icon: UserPlus,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'sacramentos-admin',
     label: 'Sacramentos',
+    shortTag: 'SACRAMENTOS',
     icon: Sparkles,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'evaluacion',
     label: 'Evaluación',
+    shortTag: 'EVALUACIÓN',
     icon: BarChart3,
     roles: PASTORAL_TEAM,
   },
   {
     id: 'repositorio',
     label: 'Recursos Pastoral',
+    shortTag: 'RECURSOS',
     icon: FolderHeart,
     roles: [...PASTORAL_TEAM, ROLES.ANIMADOR],
+  },
+  // Submenú desplegable: Gestión y Pastoral
+  {
+    id: 'pepsal',
+    label: 'PEPSAL',
+    shortTag: 'PEPSAL',
+    icon: BookMarked,
+    roles: PASTORAL_TEAM,
+    group: 'gestion',
   },
   {
     id: 'marco-formativo',
     label: 'Marco Formativo',
+    shortTag: 'MARCO',
     icon: BookOpen,
     roles: PASTORAL_TEAM,
+    group: 'gestion',
   },
   {
     id: 'gestion-mjs',
     label: 'Gestión MJS',
+    shortTag: 'MJS',
     icon: Users,
     roles: [ROLES.COORDINADOR],
+    group: 'gestion',
   },
   {
     id: 'nomina',
     label: 'Puntualidad y Nómina',
+    shortTag: 'NÓMINA',
     icon: Clock,
     roles: [ROLES.COORDINADOR],
+    group: 'gestion',
   },
   {
     id: 'admin',
     label: 'Avisos y Buzón',
+    shortTag: 'BUZÓN',
     icon: ShieldCheck,
     roles: PASTORAL_TEAM,
+    group: 'gestion',
   },
   {
     id: 'editor',
     label: 'Editor Portal',
+    shortTag: 'EDITOR',
     icon: SlidersHorizontal,
     roles: FULL_ADMINS,
+    group: 'gestion',
   },
   {
     id: 'bitacora',
     label: 'Bitácora',
+    shortTag: 'BITÁCORA',
     icon: History,
     roles: FULL_ADMINS,
+    group: 'gestion',
   },
   {
     id: 'perfil',
     label: 'Perfil y Usuarios',
+    shortTag: 'USUARIOS',
     icon: UserCog,
     roles: FULL_ADMINS,
+    group: 'gestion',
   },
 ];
+
+function getInitials(name = '', email = '') {
+  const clean = String(name || email || 'ES').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
 
 export function BackstageShell({
   role,
@@ -135,7 +174,7 @@ export function BackstageShell({
   onSelectTab,
   onExitToPublic,
   onLogout,
-  unreadInboxCount,
+  unreadInboxCount = 0,
   pendingTasksCount = 0,
   activeCycle = '2026-2027',
   availableCycles = ['2026-2027', '2027-2028'],
@@ -144,229 +183,566 @@ export function BackstageShell({
   onToast,
   children,
 }) {
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const moreMenuRef = useRef(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [gestionOpen, setGestionOpen] = useState(true);
+  const searchInputRef = useRef(null);
 
+  const visibleTabs = useMemo(
+    () => BACKSTAGE_TABS.filter((t) => t.roles.includes(role)),
+    [role]
+  );
+
+  const activeTabObj =
+    visibleTabs.find((t) => t.id === activeTab) || visibleTabs[0] || BACKSTAGE_TABS[0];
+  const ActiveIcon = activeTabObj.icon;
+
+  // Abre automáticamente el subgrupo si la pestaña activa vive dentro de Gestión
   useEffect(() => {
-    const handleOutside = (e) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
-        setMoreMenuOpen(false);
+    if (activeTabObj?.group === 'gestion') {
+      setGestionOpen(true);
+    }
+  }, [activeTabObj]);
+
+  // Atajos de teclado estilo Sidebar V11: Ctrl/Cmd+B (colapsar), Ctrl/Cmd+K (buscar)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setCollapsed((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCollapsed(false);
+        setTimeout(() => searchInputRef.current?.focus(), 60);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const GROUPED_IDS = new Set(['pepsal', 'gestion-mjs', 'nomina', 'admin', 'editor', 'bitacora', 'perfil']);
-  const visibleTabs = BACKSTAGE_TABS.filter((t) => t.roles.includes(role));
+  const normalizedQuery = searchQuery
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const filteredTabs = useMemo(() => {
+    if (!normalizedQuery) return visibleTabs;
+    return visibleTabs.filter((t) =>
+      t.label
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .includes(normalizedQuery)
+    );
+  }, [visibleTabs, normalizedQuery]);
+
   const primaryTabs =
-    role === ROLES.ANIMADOR
-      ? visibleTabs
-      : visibleTabs.filter((t) => !GROUPED_IDS.has(t.id));
-  const groupedTabs =
-    role === ROLES.ANIMADOR
+    role === ROLES.ANIMADOR || normalizedQuery
+      ? filteredTabs
+      : filteredTabs.filter((t) => t.group !== 'gestion');
+
+  const gestionTabs =
+    role === ROLES.ANIMADOR || normalizedQuery
       ? []
-      : visibleTabs.filter((t) => GROUPED_IDS.has(t.id));
-  const activeGroupedTab = groupedTabs.find((t) => t.id === activeTab) || null;
+      : filteredTabs.filter((t) => t.group === 'gestion');
+
   const roleLabel = ROLE_LABELS[role] || 'Equipo de Pastoral';
+  const initials = getInitials(currentUser?.name, currentUser?.email);
 
-  return (
-    <div className="min-h-screen bg-slate-100/80 pb-20 lg:pb-10">
-      {/* Header Backstage */}
-      <header className="no-print sticky top-0 z-40 bg-gradient-to-r from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white shadow-md">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-[64px] sm:h-20 py-2 sm:py-0 flex items-center justify-between gap-2 sm:gap-3">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 sm:gap-2 bg-white rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 shadow-sm shrink-0">
-              <LogoImage type="esfer" className="h-5 sm:h-7 w-auto" />
-              <span className="h-3.5 sm:h-4 w-px bg-slate-200" />
-              <LogoImage type="pastoral" className="h-5 sm:h-7 w-auto" />
-            </div>
-            <div className="leading-tight min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-base font-extrabold tracking-tight truncate">
-                  <span className="sm:hidden">Admin. Pastoral</span>
-                  <span className="hidden sm:inline">Administración Pastoral</span>
-                </span>
-                <span className="hidden md:inline-flex items-center rounded-full bg-pastoral-gold/20 border border-pastoral-gold/40 px-2.5 py-0.5 text-[10px] font-bold text-pastoral-gold uppercase tracking-wider shrink-0">
-                  {roleLabel}
-                </span>
-              </div>
-              <p className="text-[10px] sm:text-[11px] text-blue-200 truncate">
-                {currentUser ? (
-                  <>
-                    <span className="sm:hidden">
-                      {currentUser.plantel} · {roleLabel.split(' ')[0]}
-                    </span>
-                    <span className="hidden sm:inline">
-                      {currentUser.name} · Plantel {currentUser.plantel} (
-                      {currentUser.authSource === 'firebase' ? 'Firebase' : 'Local'})
-                    </span>
-                  </>
-                ) : (
-                  'Departamento de Pastoral · ESFER Salesianos Chihuahua'
-                )}
-              </p>
-            </div>
-          </div>
+  const handleSelectNav = (tabId) => {
+    onSelectTab(tabId);
+    setMobileOpen(false);
+  };
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {onSelectCycle && role !== ROLES.ANIMADOR && (
-              <select
-                value={activeCycle}
-                onChange={(e) => onSelectCycle(e.target.value)}
-                title="Cambiar ciclo escolar visible en el Backstage"
-                className="rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-2.5 py-1.5 text-[11px] font-extrabold text-white focus:outline-none cursor-pointer"
+  const renderNavPill = (tab, { isSubItem = false, isCompact = false } = {}) => {
+    const Icon = tab.icon;
+    const isActive = activeTab === tab.id;
+    const badgeCount =
+      tab.id === 'pendientes'
+        ? pendingTasksCount
+        : tab.id === 'admin'
+        ? unreadInboxCount
+        : 0;
+
+    if (isCompact) {
+      return (
+        <div key={tab.id} className="relative group flex justify-center">
+          <button
+            type="button"
+            onClick={() => handleSelectNav(tab.id)}
+            title={tab.label}
+            className={`relative h-10 w-10 rounded-full flex items-center justify-center transition-all ${
+              isActive
+                ? 'bg-white text-pastoral-deep shadow-lg shadow-black/25 scale-105'
+                : 'bg-white/[0.07] border border-white/10 text-blue-100/85 hover:bg-white/15 hover:text-white'
+            }`}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            {badgeCount > 0 && (
+              <span
+                className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black flex items-center justify-center ${
+                  tab.id === 'admin'
+                    ? 'bg-pastoral-red text-white'
+                    : 'bg-pastoral-gold text-pastoral-deep'
+                }`}
               >
-                {availableCycles.map((cyc) => (
-                  <option key={cyc} value={cyc} className="text-slate-900">
-                    Ciclo {cyc}
-                  </option>
-                ))}
-                <option value="Todos" className="text-slate-900">
-                  Todos los ciclos
-                </option>
-              </select>
+                {badgeCount}
+              </span>
             )}
-            <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
-            <div className="hidden md:block">
-              <InstallPwaButton variant="dark" />
-            </div>
-            <button
-              type="button"
-              onClick={onExitToPublic}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white transition-colors"
-              title="Abrir el visor público que ven familias y estudiantes"
-            >
-              <Eye className="h-3.5 w-3.5 text-pastoral-cyan shrink-0" />
-              <span className="hidden sm:inline">Visor Público</span>
-              <span className="sm:hidden">Visor</span>
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-rose-100 transition-colors"
-              title="Cerrar sesión"
-            >
-              <LogOut className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Salir</span>
-            </button>
-          </div>
+          </button>
+          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-14 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-slate-900 text-white px-2.5 py-1 text-[11px] font-bold shadow-lg border border-white/10">
+            {tab.label}
+          </span>
         </div>
+      );
+    }
 
-        {/* Navegación interna del Backstage */}
-        <div className="border-t border-white/10 bg-black/10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-2 py-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
-              {primaryTabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      onSelectTab(tab.id);
-                    }}
-                    className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                      isActive
-                        ? 'bg-white text-pastoral-deep shadow-sm'
-                        : 'text-blue-100 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{tab.label}</span>
-                    {tab.id === 'pendientes' && pendingTasksCount > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-pastoral-gold text-pastoral-deep text-[10px] font-black">
-                        {pendingTasksCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+    return (
+      <button
+        key={tab.id}
+        type="button"
+        onClick={() => handleSelectNav(tab.id)}
+        className={`w-full flex items-center justify-between gap-2 text-left transition-all ${
+          isActive
+            ? 'v11-active-cutout rounded-2xl lg:rounded-r-none bg-white text-pastoral-deep font-extrabold py-2.5 pl-3.5 pr-3 lg:pr-4 shadow-sm'
+            : `lg:mr-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.12] hover:border-white/20 text-blue-100/90 hover:text-white font-semibold ${
+                isSubItem ? 'py-2 pl-3 pr-2.5 text-[11px]' : 'py-2.5 px-3.5 text-xs'
+              }`
+        }`}
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          {isSubItem ? (
+            <span
+              className={`h-2 w-2 rounded-full shrink-0 ${
+                isActive ? 'bg-pastoral ring-4 ring-pastoral/15' : 'bg-pastoral-gold/70'
+              }`}
+            />
+          ) : (
+            <Icon
+              className={`h-4 w-4 shrink-0 ${
+                isActive ? 'text-pastoral-deep' : 'text-blue-200/80'
+              }`}
+            />
+          )}
+          <span className="truncate">{tab.label}</span>
+        </span>
+        {badgeCount > 0 && (
+          <span
+            className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black shrink-0 ${
+              isActive
+                ? 'bg-pastoral-deep text-white'
+                : tab.id === 'admin'
+                ? 'bg-pastoral-red text-white'
+                : 'bg-pastoral-gold text-pastoral-deep'
+            }`}
+          >
+            {badgeCount}
+          </span>
+        )}
+      </button>
+    );
+  };
 
-            {/* Menú desplegable: PEPSAL, Avisos y Buzón, Editor Portal y Usuarios */}
-            {groupedTabs.length > 0 && (
-              <div className="relative shrink-0" ref={moreMenuRef}>
+  const renderSidebarCard = ({ isMobileDrawer = false } = {}) => {
+    const isCompact = !isMobileDrawer && collapsed;
+
+    return (
+      <aside
+        className={`flex h-full rounded-[1.75rem] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.42)] border border-white/15 overflow-hidden transition-all duration-300 ${
+          isCompact ? 'w-[76px]' : 'w-[300px] xl:w-[314px]'
+        }`}
+      >
+        {/* PANEL PRINCIPAL OSCURO (Gradiente profundo ESFER) */}
+        <div
+          className={`flex-1 min-w-0 flex flex-col bg-gradient-to-b from-[#2B3890] via-[#1A235A] to-[#0D1333] text-white ${
+            isCompact ? 'px-2.5 py-4 items-center' : 'pl-3.5 pr-3.5 lg:pr-0 py-4'
+          }`}
+        >
+          {/* Header de marca + Botón colapsar */}
+          <div
+            className={`flex items-center ${
+              isCompact ? 'justify-center flex-col gap-3' : 'justify-between gap-2 px-1 lg:pr-3.5'
+            } pb-3.5`}
+          >
+            {isCompact ? (
+              <>
                 <button
                   type="button"
-                  onClick={() => setMoreMenuOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                    activeGroupedTab
-                      ? 'bg-white text-pastoral-deep shadow-sm'
-                      : 'bg-white/10 text-blue-100 hover:bg-white/20 hover:text-white'
-                  }`}
+                  onClick={() => setCollapsed(false)}
+                  title="Expandir barra (Ctrl+B)"
+                  className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center text-white transition-colors"
                 >
-                  <Settings2 className="h-4 w-4" />
-                  <span>{activeGroupedTab ? activeGroupedTab.label : 'Gestión'}</span>
-                  {unreadInboxCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-pastoral-red text-white text-[10px] font-extrabold">
-                      {unreadInboxCount}
-                    </span>
-                  )}
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform ${
-                      moreMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
+                  <ChevronRight className="h-4 w-4" />
                 </button>
+                <div className="h-9 w-9 rounded-2xl bg-white p-1.5 shadow-sm flex items-center justify-center">
+                  <LogoImage type="pastoral" className="h-full w-auto" />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="h-10 w-10 rounded-full bg-white p-1.5 shadow-md flex items-center justify-center shrink-0">
+                    <LogoImage type="pastoral" className="h-full w-auto" />
+                  </div>
+                  <div className="leading-tight min-w-0">
+                    <div className="text-sm font-black tracking-tight text-white truncate">
+                      Portal Pastoral
+                    </div>
+                    <div className="text-[11px] font-medium text-blue-200/80 truncate">
+                      ESFER Salesianos
+                    </div>
+                  </div>
+                </div>
+                {isMobileDrawer ? (
+                  <button
+                    type="button"
+                    onClick={() => setMobileOpen(false)}
+                    className="h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors shrink-0"
+                    title="Cerrar menú"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    title="Contraer barra (Ctrl+B)"
+                    className="h-8 w-8 rounded-full bg-white/12 hover:bg-white/25 border border-white/15 flex items-center justify-center text-blue-100 hover:text-white transition-colors shrink-0"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
 
-                {moreMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-slate-200 shadow-xl py-1.5 z-50">
-                    {groupedTabs.map((tab) => {
-                      const Icon = tab.icon;
-                      const isActive = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            onSelectTab(tab.id);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 text-left text-xs font-bold transition-colors ${
-                            isActive
-                              ? 'bg-pastoral/10 text-pastoral-deep'
-                              : 'text-slate-700 hover:bg-slate-50 hover:text-pastoral'
-                          }`}
-                        >
-                          <span className="inline-flex items-center gap-2.5">
-                            <Icon className="h-4 w-4 text-pastoral" />
-                            <span>{tab.label}</span>
-                          </span>
-                          {tab.id === 'admin' && unreadInboxCount > 0 && (
-                            <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-pastoral-red text-white text-[10px] font-extrabold">
-                              {unreadInboxCount}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    {onOpenCycleWizard && (
-                      <div className="mt-1 pt-1 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoreMenuOpen(false);
-                            onOpenCycleWizard();
-                          }}
-                          className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left text-xs font-extrabold text-indigo-700 hover:bg-indigo-50 transition-colors"
-                        >
-                          <Sparkles className="h-4 w-4 text-indigo-600" />
-                          <span>Asistente Nuevo Ciclo</span>
-                        </button>
-                      </div>
+          {/* Buscador rápido estilo pill (Ctrl+K) */}
+          {isCompact ? (
+            <button
+              type="button"
+              onClick={() => {
+                setCollapsed(false);
+                setTimeout(() => searchInputRef.current?.focus(), 80);
+              }}
+              title="Buscar módulo (Ctrl+K)"
+              className="mb-3 h-9 w-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 flex items-center justify-center text-blue-100 transition-colors"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+          ) : (
+            <div className="relative mb-1.5 lg:pr-3.5">
+              <Search className="h-3.5 w-3.5 text-blue-200/65 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar módulo..."
+                className="w-full rounded-2xl bg-white/[0.09] border border-white/15 pl-8 pr-12 py-2 text-xs font-medium text-white placeholder:text-blue-200/50 focus:outline-none focus:bg-white/[0.14] focus:border-pastoral-gold/70 transition-all"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 lg:right-6 top-1/2 -translate-y-1/2 text-blue-200 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <span className="pointer-events-none absolute right-2.5 lg:right-6 top-1/2 -translate-y-1/2 rounded-md bg-white/10 border border-white/10 px-1.5 py-0.5 text-[9px] font-bold text-blue-200/75">
+                  ⌘K
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Lista de navegación */}
+          <nav
+            aria-label="Navegación Backstage"
+            className={`flex-1 overflow-y-auto v11-scroll py-3 ${
+              isCompact ? 'space-y-2 w-full' : 'space-y-1.5'
+            }`}
+          >
+            {primaryTabs.map((tab) => renderNavPill(tab, { isCompact }))}
+
+            {!isCompact && gestionTabs.length > 0 && (
+              <div className="pt-1.5 space-y-1.5">
+                <div className="lg:pr-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setGestionOpen((prev) => !prev)}
+                    className="w-full flex items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.12] px-3.5 py-2.5 text-xs font-bold text-blue-100/90 hover:text-white transition-all"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <FolderKanban className="h-4 w-4 text-pastoral-gold" />
+                      <span>Gestión Pastoral</span>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        gestionOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {gestionOpen && (
+                  <div className="ml-4 pl-3 border-l border-white/15 space-y-1">
+                    {gestionTabs.map((tab) =>
+                      renderNavPill(tab, { isSubItem: true, isCompact: false })
                     )}
                   </div>
                 )}
               </div>
             )}
+
+            {isCompact &&
+              gestionTabs.map((tab) => renderNavPill(tab, { isCompact: true }))}
+
+            {!isCompact && primaryTabs.length === 0 && gestionTabs.length === 0 && (
+              <div className="rounded-2xl bg-white/5 border border-white/10 p-3 text-center text-[11px] text-blue-200/70">
+                Sin módulos que coincidan.
+              </div>
+            )}
+          </nav>
+
+          {/* Pie de la barra: Ciclo Escolar + Perfil de usuario */}
+          <div className={`pt-3 mt-1 border-t border-white/10 space-y-2.5 ${isCompact ? 'w-full flex flex-col items-center' : 'lg:pr-3.5'}`}>
+            {!isCompact && onSelectCycle && role !== ROLES.ANIMADOR && (
+              <div className="rounded-2xl bg-white/[0.07] border border-white/10 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-7 w-7 rounded-full border-2 border-pastoral-gold/80 bg-pastoral-gold/15 flex items-center justify-center shrink-0">
+                      <CalendarDays className="h-3.5 w-3.5 text-pastoral-gold" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-blue-200/75">
+                        Ciclo Escolar
+                      </div>
+                      <select
+                        value={activeCycle}
+                        onChange={(e) => onSelectCycle(e.target.value)}
+                        className="bg-transparent text-xs font-extrabold text-white focus:outline-none cursor-pointer -ml-0.5"
+                      >
+                        {availableCycles.map((cyc) => (
+                          <option key={cyc} value={cyc} className="text-slate-900">
+                            Ciclo {cyc}
+                          </option>
+                        ))}
+                        <option value="Todos" className="text-slate-900">
+                          Todos los ciclos
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {onOpenCycleWizard && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        onOpenCycleWizard();
+                      }}
+                      className="rounded-full bg-pastoral-gold hover:bg-amber-400 text-pastoral-deep px-2.5 py-1 text-[10px] font-black shadow-xs transition-colors shrink-0"
+                    >
+                      + Ciclo
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Usuario activo + Cerrar sesión */}
+            {isCompact ? (
+              <div className="flex flex-col items-center gap-2">
+                <div
+                  title={`${currentUser?.name || 'Equipo'} · ${roleLabel}`}
+                  className="relative h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shadow-md"
+                >
+                  {initials}
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
+                </div>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Cerrar sesión"
+                  className="h-8 w-8 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 flex items-center justify-center text-rose-100 transition-colors"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 rounded-2xl bg-black/20 border border-white/10 px-2.5 py-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    {initials}
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
+                  </div>
+                  <div className="leading-tight min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {currentUser?.name || 'Pastoral ESFER'}
+                    </div>
+                    <div className="text-[10px] text-blue-200/75 truncate">
+                      {currentUser?.plantel || 'General'} · {roleLabel.split(' ')[0]}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Cerrar sesión"
+                  className="h-8 w-8 rounded-full bg-rose-500/20 hover:bg-rose-500/40 border border-rose-300/25 flex items-center justify-center text-rose-100 transition-colors shrink-0"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIEL BLANCO CONTEXTUAL (solo en modo expandido escritorio, firma visual V11) */}
+        {!isCompact && !isMobileDrawer && (
+          <div className="hidden lg:flex w-11 bg-white flex-col items-center justify-between py-4 border-l border-slate-100 shrink-0">
+            <div className="flex flex-col items-center gap-2.5">
+              <div
+                title={activeTabObj.label}
+                className="h-8 w-8 rounded-xl bg-pastoral-deep text-white flex items-center justify-center shadow-sm"
+              >
+                <ActiveIcon className="h-4 w-4" />
+              </div>
+
+              <div className="w-5 h-px bg-slate-200 my-0.5" />
+
+              <button
+                type="button"
+                onClick={onExitToPublic}
+                title="Abrir Visor Público (vista de familias)"
+                className="h-8 w-8 rounded-xl text-slate-400 hover:text-pastoral-deep hover:bg-slate-100 flex items-center justify-center transition-colors"
+              >
+                <Eye className="h-4 w-4" />
+              </button>
+
+              {onOpenCycleWizard && (
+                <button
+                  type="button"
+                  onClick={onOpenCycleWizard}
+                  title="Asistente Nuevo Ciclo Escolar"
+                  className="h-8 w-8 rounded-xl text-slate-400 hover:text-pastoral-deep hover:bg-slate-100 flex items-center justify-center transition-colors"
+                >
+                  <Sparkles className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="select-none py-2">
+              <span
+                className="block text-[9px] font-black tracking-[0.24em] text-slate-300 uppercase"
+                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+              >
+                {activeTabObj.shortTag || activeTabObj.label}
+              </span>
+            </div>
+          </div>
+        )}
+      </aside>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#EEF2F7]">
+      {/* Barra superior compacta solo para móvil/tablet */}
+      <header className="no-print lg:hidden sticky top-0 z-40 bg-gradient-to-r from-[#1A235A] via-[#2B3890] to-[#1A235A] text-white shadow-md">
+        <div className="px-3 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="h-10 w-10 rounded-2xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0"
+              aria-label="Abrir menú lateral"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-1.5 bg-white rounded-full px-2.5 py-1 shrink-0">
+              <LogoImage type="esfer" className="h-5 w-auto" />
+              <span className="h-3.5 w-px bg-slate-200" />
+              <LogoImage type="pastoral" className="h-5 w-auto" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="text-xs font-black truncate">{activeTabObj.label}</div>
+              <div className="text-[10px] text-blue-200 truncate">
+                {currentUser?.plantel || 'General'} · Ciclo {activeCycle}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
+            <button
+              type="button"
+              onClick={onExitToPublic}
+              className="h-9 w-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white"
+              title="Visor Público"
+            >
+              <Eye className="h-4 w-4 text-pastoral-cyan" />
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="h-9 w-9 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 flex items-center justify-center text-rose-100"
+              title="Cerrar sesión"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">{children}</main>
+      {/* Drawer móvil */}
+      {mobileOpen && (
+        <div className="no-print lg:hidden fixed inset-0 z-50 flex">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative z-10 p-3 h-full max-w-[88vw]">
+            {renderSidebarCard({ isMobileDrawer: true })}
+          </div>
+        </div>
+      )}
+
+      {/* Contenedor principal con Barra Lateral Flotante V11 en escritorio */}
+      <div className="max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-6 py-4 lg:py-5 flex items-start gap-5 xl:gap-6">
+        <div className="no-print hidden lg:block sticky top-4 h-[calc(100vh-2rem)] shrink-0">
+          {renderSidebarCard({ isMobileDrawer: false })}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          {/* Barra superior discreta de herramientas en escritorio */}
+          <div className="no-print hidden lg:flex items-center justify-between gap-3 mb-5 rounded-2xl bg-white/85 backdrop-blur-xs border border-slate-200/80 px-4 py-2.5 shadow-card">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-pastoral/10 text-pastoral flex items-center justify-center shrink-0">
+                <ActiveIcon className="h-4 w-4" />
+              </div>
+              <div className="leading-tight min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {activeTabObj.label}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {currentUser?.name || 'Pastoral ESFER'} · {roleLabel}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
+              <InstallPwaButton variant="light" />
+            </div>
+          </div>
+
+          <main className="pb-10">{children}</main>
+        </div>
+      </div>
     </div>
   );
 }

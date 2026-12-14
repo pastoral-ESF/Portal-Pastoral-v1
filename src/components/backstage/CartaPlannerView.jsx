@@ -790,7 +790,7 @@ export function CartaPlannerView({
             const p = c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : c.plantel;
             return p === plantelFilter;
           })
-        : cartas;
+        : archivedScopedCartas;
     const plantelScoped = onlyMyAssigned
       ? plantelScopedBase.filter(isAssignedToMe)
       : plantelScopedBase;

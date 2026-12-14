@@ -96,72 +96,6 @@ export function RegistrationCenterView({
     location: '',
   });
 
-  const archivedRegsMap = portalSettings?.archivedRegistrations || {};
-  const isEventArchived = (ev) =>
-    Boolean(
-      ev &&
-        (archivedRegsMap[ev.id] ||
-          (ev.linkedQuickEventId && archivedRegsMap[ev.linkedQuickEventId]))
-    );
-
-  const activeConfiguredEvents = useMemo(
-    () => configuredEvents.filter((ev) => !isEventArchived(ev)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configuredEvents, portalSettings]
-  );
-
-  const archivedConfiguredEvents = useMemo(
-    () => configuredEvents.filter((ev) => isEventArchived(ev)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configuredEvents, portalSettings]
-  );
-
-  const visibleConfiguredEvents = showArchivedEvents
-    ? archivedConfiguredEvents
-    : activeConfiguredEvents;
-
-  useEffect(() => {
-    if (initialEventId) {
-      const targetEv = configuredEvents.find((e) => e.id === initialEventId);
-      if (targetEv && isEventArchived(targetEv)) {
-        setShowArchivedEvents(true);
-      }
-      setEventFilter(initialEventId);
-      if (onClearInitialEvent) onClearInitialEvent();
-      setTimeout(() => {
-        selectedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 120);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialEventId, onClearInitialEvent]);
-
-  const handleToggleArchiveEvent = (ev) => {
-    if (!ev?.id || !onSavePortalSettings) return;
-    const currentlyArchived = isEventArchived(ev);
-    const nextMap = { ...(portalSettings?.archivedRegistrations || {}) };
-    if (currentlyArchived) {
-      delete nextMap[ev.id];
-      if (ev.linkedQuickEventId) delete nextMap[ev.linkedQuickEventId];
-    } else {
-      const nowIso = new Date().toISOString();
-      nextMap[ev.id] = nowIso;
-      if (ev.linkedQuickEventId) nextMap[ev.linkedQuickEventId] = nowIso;
-    }
-    onSavePortalSettings({
-      ...(portalSettings || {}),
-      archivedRegistrations: nextMap,
-    });
-    if (!currentlyArchived && eventFilter === ev.id) {
-      setEventFilter('');
-    }
-    onToast?.(
-      currentlyArchived
-        ? `"${ev.title}" restaurado a inscripciones activas`
-        : `"${ev.title}" archivado (disponible en Archivados)`,
-      currentlyArchived ? 'success' : 'info'
-    );
-  };
-
   const loadRegistrations = async () => {
     setLoading(true);
     try {
@@ -279,6 +213,72 @@ export function RegistrationCenterView({
     });
     return [...known, ...Array.from(orphanMap.values())];
   }, [allKnownEvents, eventRegistrationConfigs, registrations]);
+
+  const archivedRegsMap = portalSettings?.archivedRegistrations || {};
+  const isEventArchived = (ev) =>
+    Boolean(
+      ev &&
+        (archivedRegsMap[ev.id] ||
+          (ev.linkedQuickEventId && archivedRegsMap[ev.linkedQuickEventId]))
+    );
+
+  const activeConfiguredEvents = useMemo(
+    () => configuredEvents.filter((ev) => !isEventArchived(ev)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [configuredEvents, portalSettings]
+  );
+
+  const archivedConfiguredEvents = useMemo(
+    () => configuredEvents.filter((ev) => isEventArchived(ev)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [configuredEvents, portalSettings]
+  );
+
+  const visibleConfiguredEvents = showArchivedEvents
+    ? archivedConfiguredEvents
+    : activeConfiguredEvents;
+
+  useEffect(() => {
+    if (initialEventId) {
+      const targetEv = configuredEvents.find((e) => e.id === initialEventId);
+      if (targetEv && isEventArchived(targetEv)) {
+        setShowArchivedEvents(true);
+      }
+      setEventFilter(initialEventId);
+      if (onClearInitialEvent) onClearInitialEvent();
+      setTimeout(() => {
+        selectedSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEventId, onClearInitialEvent, configuredEvents]);
+
+  const handleToggleArchiveEvent = (ev) => {
+    if (!ev?.id || !onSavePortalSettings) return;
+    const currentlyArchived = isEventArchived(ev);
+    const nextMap = { ...(portalSettings?.archivedRegistrations || {}) };
+    if (currentlyArchived) {
+      delete nextMap[ev.id];
+      if (ev.linkedQuickEventId) delete nextMap[ev.linkedQuickEventId];
+    } else {
+      const nowIso = new Date().toISOString();
+      nextMap[ev.id] = nowIso;
+      if (ev.linkedQuickEventId) nextMap[ev.linkedQuickEventId] = nowIso;
+    }
+    onSavePortalSettings({
+      ...(portalSettings || {}),
+      archivedRegistrations: nextMap,
+    });
+    if (!currentlyArchived && eventFilter === ev.id) {
+      setEventFilter('');
+    }
+    onToast?.(
+      currentlyArchived
+        ? `"${ev.title}" restaurado a inscripciones activas`
+        : `"${ev.title}" archivado (disponible en Archivados)`,
+      currentlyArchived ? 'success' : 'info'
+    );
+  };
 
   // Respuestas visibles (si es Auxiliar, solo su plantel)
   const scopedRegistrations = useMemo(() => {

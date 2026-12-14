@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useCallback, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, Suspense, lazy } from 'react';
 import { ROLES, isFullAdminRole, isPastoralTeamRole } from './constants/config';
 import { storageService, buildUnifiedCalendarEvents } from './services/storageService';
 import { authService } from './services/authService';
+import { biometricLockService, BIOMETRIC_AUTO_LOCK_MS } from './services/biometricLockService';
 import { auditService } from './services/auditService';
 import { pushService } from './services/pushService';
 import { automationService } from './services/automationService';
@@ -12,6 +13,7 @@ import { AppUpdateBanner } from './components/common/AppUpdateBanner';
 import { PrintableLayer } from './components/backstage/PrintableLayer';
 import { PublicRouteRenderer } from './components/public/PublicRouteRenderer';
 import { BackstageRouter } from './components/backstage/BackstageRouter';
+import { BiometricLockScreen } from './components/backstage/BiometricLockScreen';
 import { parseAllHashRoutes, resolveInitialMode } from './utils/hashRouter';
 import {
   DEFAULT_ACTIVE_CYCLE,
@@ -57,6 +59,10 @@ export default function App() {
   const [cycleWizardOpen, setCycleWizardOpen] = useState(false);
   const [printJob, setPrintJob] = useState(null); // { type: 'carta' | 'plantaFisica', data }
   const [toasts, setToasts] = useState([]);
+  const [biometricLocked, setBiometricLocked] = useState(false);
+  const passwordAuthJustCompletedRef = useRef(false);
+  const currentUserRef = useRef(null);
+  const hiddenAtRef = useRef(0);
 
   const backstageRole = currentUser?.role || null;
   const isFullAdmin = isFullAdminRole(backstageRole);
@@ -86,6 +92,13 @@ export default function App() {
           return;
         }
         setCurrentUser(user);
+        currentUserRef.current = user;
+        if (
+          !passwordAuthJustCompletedRef.current &&
+          biometricLockService.isEnrolledForUser(user.uid)
+        ) {
+          setBiometricLocked(true);
+        }
         pushService.syncUserTags(user).catch(() => {});
         setBackstageTab((prev) =>
           user.role === ROLES.ANIMADOR ? 'repositorio' : prev || 'dashboard'
@@ -93,6 +106,8 @@ export default function App() {
         setMode((prev) => (prev === 'gate' ? 'backstage' : prev));
       } else {
         setCurrentUser(null);
+        currentUserRef.current = null;
+        setBiometricLocked(false);
       }
     });
 
@@ -116,11 +131,30 @@ export default function App() {
     };
     window.addEventListener('hashchange', handleHashChange);
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const user = currentUserRef.current;
+      if (
+        hiddenAtRef.current &&
+        Date.now() - hiddenAtRef.current >= BIOMETRIC_AUTO_LOCK_MS &&
+        user?.uid &&
+        biometricLockService.isEnrolledForUser(user.uid)
+      ) {
+        setBiometricLocked(true);
+      }
+      hiddenAtRef.current = 0;
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
       unsubAuth();
       unsubRemote();
       clearTimeout(remoteFallbackTimer);
       window.removeEventListener('hashchange', handleHashChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
@@ -319,7 +353,13 @@ export default function App() {
   };
 
   const handleAuthenticated = (user) => {
+    passwordAuthJustCompletedRef.current = true;
+    setTimeout(() => {
+      passwordAuthJustCompletedRef.current = false;
+    }, 2000);
+    setBiometricLocked(false);
     setCurrentUser(user);
+    currentUserRef.current = user;
     setBackstageTab(user.role === ROLES.ANIMADOR ? 'repositorio' : 'dashboard');
     setMode('backstage');
     addToast(
@@ -329,8 +369,11 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    passwordAuthJustCompletedRef.current = false;
+    setBiometricLocked(false);
     await authService.logout();
     setCurrentUser(null);
+    currentUserRef.current = null;
     setMode('gate');
     addToast('Sesión cerrada correctamente', 'info');
   };
@@ -1123,16 +1166,28 @@ export default function App() {
               />
             )}
 
-            {mode === 'backstage' && backstageRole && (
-              <BackstageRouter
-                backstageRole={backstageRole}
-                currentUser={currentUser}
-                onCurrentUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-                backstageTab={backstageTab}
-                setBackstageTab={setBackstageTab}
-                onExitToPublic={() => setMode('public')}
-                onLogout={handleLogout}
-                unreadInboxCount={unreadInboxCount}
+            {mode === 'backstage' &&
+              backstageRole &&
+              (biometricLocked ? (
+                <BiometricLockScreen
+                  currentUser={currentUser}
+                  onUnlocked={() => setBiometricLocked(false)}
+                  onFallbackPassword={handleLogout}
+                />
+              ) : (
+                <BackstageRouter
+                  backstageRole={backstageRole}
+                  currentUser={currentUser}
+                  onCurrentUserUpdated={(updatedUser) => {
+                    setCurrentUser(updatedUser);
+                    currentUserRef.current = updatedUser;
+                  }}
+                  backstageTab={backstageTab}
+                  setBackstageTab={setBackstageTab}
+                  onExitToPublic={() => setMode('public')}
+                  onLogout={handleLogout}
+                  onLockBiometrics={() => setBiometricLocked(true)}
+                  unreadInboxCount={unreadInboxCount}
                 pendingTasksCount={pendingTasksCount}
                 activeCycle={activeCycle}
                 availableCycles={availableCycles}
@@ -1163,7 +1218,7 @@ export default function App() {
                 automationConfigured={automationService.isConfigured(db.portalSettings)}
                 onToast={addToast}
               />
-            )}
+            ))}
           </div>
 
           {isFullAdmin && (

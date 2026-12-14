@@ -49,6 +49,7 @@ export function BackstageRouter({
   setBackstageTab,
   onExitToPublic,
   onLogout,
+  onLockBiometrics = null,
   unreadInboxCount,
   pendingTasksCount,
   activeCycle,
@@ -88,6 +89,7 @@ export function BackstageRouter({
       onSelectTab={setBackstageTab}
       onExitToPublic={onExitToPublic}
       onLogout={onLogout}
+      onLockBiometrics={onLockBiometrics}
       unreadInboxCount={unreadInboxCount}
       pendingTasksCount={pendingTasksCount}
       activeCycle={activeCycle}
@@ -346,6 +348,7 @@ export function BackstageRouter({
         <UsersProfileView
           currentUser={currentUser}
           onCurrentUserUpdated={onCurrentUserUpdated}
+          onLockBiometrics={onLockBiometrics}
           onToast={onToast}
         />
       )}

@@ -7,7 +7,10 @@ import {
   RefreshCw,
   ShieldCheck,
   Info,
+  Fingerprint,
 } from 'lucide-react';
+import { BiometricSetupModal } from '../common/BiometricSetupModal';
+import { biometricLockService } from '../../services/biometricLockService';
 import {
   PLANTELES,
   ROLES,
@@ -18,12 +21,21 @@ import {
 import { authService } from '../../services/authService';
 import { MJS_DIRECTORY_ASSOCIATIONS } from '../../services/mjsDirectoryService';
 
-export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast }) {
+export function UsersProfileView({
+  currentUser,
+  onCurrentUserUpdated,
+  onLockBiometrics = null,
+  onToast,
+}) {
   const [myForm, setMyForm] = useState({
     name: currentUser?.name || '',
     plantel: currentUser?.plantel || 'General',
   });
   const [savingMe, setSavingMe] = useState(false);
+  const [biometricModalOpen, setBiometricModalOpen] = useState(false);
+  const [biometricEnrolled, setBiometricEnrolled] = useState(() =>
+    biometricLockService.isEnrolledForUser(currentUser?.uid)
+  );
 
   const [usersList, setUsersList] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -217,6 +229,52 @@ export function UsersProfileView({ currentUser, onCurrentUserUpdated, onToast })
           </button>
         </div>
       </form>
+
+      {/* Acceso biométrico en este dispositivo */}
+      <section className="rounded-3xl bg-white border border-slate-200 p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 max-w-2xl">
+        <div className="flex items-start gap-3">
+          <div
+            className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${
+              biometricEnrolled
+                ? 'bg-emerald-100 text-emerald-700'
+                : 'bg-pastoral/10 text-pastoral'
+            }`}
+          >
+            <Fingerprint className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">
+              Acceso Biométrico en este Dispositivo
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {biometricEnrolled
+                ? 'Activo en este equipo: te pedirá Face ID / huella al abrir la app o tras 5 minutos inactivo.'
+                : 'Activa Face ID, huella dactilar o Windows Hello para proteger tu sesión en equipos compatibles.'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setBiometricModalOpen(true)}
+          className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition-colors shrink-0 ${
+            biometricEnrolled
+              ? 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800'
+              : 'bg-pastoral hover:bg-pastoral-deep text-white shadow-sm'
+          }`}
+        >
+          <Fingerprint className="h-4 w-4" />
+          <span>{biometricEnrolled ? 'Gestionar biometría' : 'Configurar biometría'}</span>
+        </button>
+      </section>
+
+      <BiometricSetupModal
+        open={biometricModalOpen}
+        onClose={() => setBiometricModalOpen(false)}
+        currentUser={currentUser}
+        onLockNow={onLockBiometrics}
+        onToast={onToast}
+        onEnrollmentChanged={(val) => setBiometricEnrolled(val)}
+      />
 
       {/* Directorio de usuarios (solo SDB y Coordinador de Pastoral) */}
       {canManageTeam && (

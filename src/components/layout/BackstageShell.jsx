@@ -25,10 +25,13 @@ import {
   Menu,
   X,
   FolderKanban,
+  Fingerprint,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
 import { PushSubscribeButton } from '../common/PushSubscribeButton';
+import { BiometricSetupModal } from '../common/BiometricSetupModal';
+import { biometricLockService } from '../../services/biometricLockService';
 import { ROLES, ROLE_LABELS } from '../../constants/config';
 
 const PASTORAL_TEAM = [ROLES.SDB, ROLES.COORDINADOR, ROLES.AUXILIAR];
@@ -174,6 +177,7 @@ export function BackstageShell({
   onSelectTab,
   onExitToPublic,
   onLogout,
+  onLockBiometrics = null,
   unreadInboxCount = 0,
   pendingTasksCount = 0,
   activeCycle = '2026-2027',
@@ -188,7 +192,27 @@ export function BackstageShell({
   const [hoveredCompactTab, setHoveredCompactTab] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [gestionOpen, setGestionOpen] = useState(true);
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricEnrolled, setBiometricEnrolled] = useState(() =>
+    biometricLockService.isEnrolledForUser(currentUser?.uid)
+  );
+  const [biometricModalOpen, setBiometricModalOpen] = useState(false);
   const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    biometricLockService.isSupported().then((ok) => {
+      if (active) setBiometricSupported(ok);
+    });
+    const syncEnrolled = () =>
+      setBiometricEnrolled(biometricLockService.isEnrolledForUser(currentUser?.uid));
+    syncEnrolled();
+    window.addEventListener('esfer-biometric-changed', syncEnrolled);
+    return () => {
+      active = false;
+      window.removeEventListener('esfer-biometric-changed', syncEnrolled);
+    };
+  }, [currentUser?.uid]);
 
   const visibleTabs = useMemo(
     () => BACKSTAGE_TABS.filter((t) => t.roles.includes(role)),
@@ -595,6 +619,32 @@ export function BackstageShell({
                 >
                   <Eye className="h-3.5 w-3.5" />
                 </button>
+                {(biometricSupported || biometricEnrolled) && (
+                  <button
+                    type="button"
+                    onClick={() => setBiometricModalOpen(true)}
+                    onMouseEnter={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setHoveredCompactTab({
+                        label: biometricEnrolled
+                          ? 'Biometría activa'
+                          : 'Activar Face ID / Huella',
+                        badge: 0,
+                        top: rect.top + rect.height / 2,
+                        left: rect.right + 12,
+                      });
+                    }}
+                    onMouseLeave={() => setHoveredCompactTab(null)}
+                    aria-label="Configurar acceso biométrico"
+                    className={`h-8 w-8 rounded-full border flex items-center justify-center transition-colors ${
+                      biometricEnrolled
+                        ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-300/40 text-emerald-100'
+                        : 'bg-white/15 hover:bg-white/25 border-white/15 text-pastoral-gold'
+                    }`}
+                  >
+                    <Fingerprint className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
                 <button
                   type="button"
@@ -623,6 +673,24 @@ export function BackstageShell({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {(biometricSupported || biometricEnrolled) && (
+                      <button
+                        type="button"
+                        onClick={() => setBiometricModalOpen(true)}
+                        title={
+                          biometricEnrolled
+                            ? 'Bloqueo biométrico activo (clic para configurar)'
+                            : 'Activar desbloqueo con Face ID / Huella'
+                        }
+                        className={`h-8 w-8 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                          biometricEnrolled
+                            ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-300/40 text-emerald-100'
+                            : 'bg-white/15 hover:bg-white/25 border-white/15 text-pastoral-gold'
+                        }`}
+                      >
+                        <Fingerprint className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
                     <button
                       type="button"
@@ -733,6 +801,20 @@ export function BackstageShell({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {(biometricSupported || biometricEnrolled) && (
+              <button
+                type="button"
+                onClick={() => setBiometricModalOpen(true)}
+                className={`h-9 w-9 rounded-full border flex items-center justify-center transition-colors ${
+                  biometricEnrolled
+                    ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-300/40 text-emerald-100'
+                    : 'bg-white/15 hover:bg-white/25 border-white/15 text-pastoral-gold'
+                }`}
+                title={biometricEnrolled ? 'Biometría activa' : 'Activar Face ID / Huella'}
+              >
+                <Fingerprint className="h-4 w-4" />
+              </button>
+            )}
             <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
             <button
               type="button"
@@ -779,6 +861,15 @@ export function BackstageShell({
           </main>
         </div>
       </div>
+
+      <BiometricSetupModal
+        open={biometricModalOpen}
+        onClose={() => setBiometricModalOpen(false)}
+        currentUser={currentUser}
+        onLockNow={onLockBiometrics}
+        onToast={onToast}
+        onEnrollmentChanged={(val) => setBiometricEnrolled(val)}
+      />
     </div>
   );
 }

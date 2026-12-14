@@ -16,7 +16,6 @@ import {
   AlertTriangle,
   UserCheck,
   Edit3,
-  X,
 } from 'lucide-react';
 import {
   PLANTELES,
@@ -24,6 +23,7 @@ import {
   ROLES,
   isFullAdminRole,
 } from '../../constants/config';
+import { Modal } from '../common/Modal';
 import { CalendarExportMenu } from '../common/CalendarExportMenu';
 import { authService } from '../../services/authService';
 
@@ -100,6 +100,7 @@ export function TasksView({
   const [sortBy, setSortBy] = useState('dueDate'); // 'dueDate' | 'priority' | 'recent'
   const [showCompleted, setShowCompleted] = useState(true);
   const [teamUsers, setTeamUsers] = useState([]);
+  const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [form, setForm] = useState({
     title: '',
@@ -124,6 +125,7 @@ export function TasksView({
   // Si venimos de "Derivar pendiente" desde un evento del calendario
   useEffect(() => {
     if (preselectedEvent) {
+      setEditingTaskId(null);
       setForm((prev) => ({
         ...prev,
         title: `Seguimiento: ${preselectedEvent.title}`,
@@ -135,6 +137,7 @@ export function TasksView({
         dueDate: preselectedEvent.date || '',
         linkedEventId: preselectedEvent.id,
       }));
+      setFormModalOpen(true);
       if (onClearPreselectedEvent) onClearPreselectedEvent();
     }
   }, [preselectedEvent, onClearPreselectedEvent]);
@@ -305,10 +308,11 @@ export function TasksView({
       linkedEventId: task.linkedEventId || '',
       assignedToUids: existingUids,
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setFormModalOpen(true);
   };
 
   const cancelEditing = () => {
+    setFormModalOpen(false);
     setEditingTaskId(null);
     setForm({
       title: '',
@@ -388,6 +392,7 @@ export function TasksView({
       linkedEventId: '',
       assignedToUids: [],
     });
+    setFormModalOpen(false);
   };
 
   const pendingCount = visibleTasks.filter((t) => !t.done).length;
@@ -486,6 +491,18 @@ export function TasksView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => {
+              cancelEditing();
+              setFormModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2.5 text-xs sm:text-sm font-extrabold shadow-sm transition-all"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Nuevo Pendiente</span>
+          </button>
+
           {notifPermission !== 'unsupported' &&
             (notifPermission === 'granted' && notifEnabled ? (
               <div className="inline-flex items-center gap-1.5">
@@ -561,240 +578,10 @@ export function TasksView({
         </div>
       )}
 
-      <div className="grid lg:grid-cols-12 gap-6">
-        {/* Formulario Nuevo / Editar Pendiente */}
-        <form
-          onSubmit={handleSubmit}
-          className={`lg:col-span-5 rounded-3xl bg-white border p-5 sm:p-6 shadow-card space-y-4 h-fit transition-all ${
-            editingTaskId ? 'border-pastoral ring-2 ring-pastoral/15' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              {editingTaskId ? (
-                <Edit3 className="h-5 w-5 text-pastoral" />
-              ) : (
-                <Plus className="h-5 w-5 text-pastoral" />
-              )}
-              <h2 className="text-base font-extrabold text-slate-900">
-                {editingTaskId ? 'Editar Pendiente' : 'Agregar Pendiente'}
-              </h2>
-            </div>
-            {editingTaskId && (
-              <button
-                type="button"
-                onClick={cancelEditing}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-              >
-                <X className="h-3.5 w-3.5" />
-                Cancelar
-              </button>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-              ¿Qué hay que hacer? *
-            </label>
-            <input
-              type="text"
-              required
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder="Ej. Confirmar flores y manteles para la misa"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-pastoral"
-            />
-          </div>
-
-          {/* Selector de Alcance */}
-          <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1.5">
-              Alcance del pendiente
-            </label>
-            <div className="grid grid-cols-1 gap-2">
-              {SCOPE_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const isActive = form.scope === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setForm({ ...form, scope: opt.id })}
-                    className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition-all ${
-                      isActive
-                        ? 'bg-pastoral/5 border-pastoral ring-1 ring-pastoral/20'
-                        : 'bg-slate-50/70 border-slate-200 hover:bg-white'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? 'text-pastoral' : 'text-slate-400'
-                      }`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-extrabold text-slate-900">{opt.label}</div>
-                      <div className="text-[11px] text-slate-500">{opt.desc}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Asignar a uno o varios usuarios del equipo (solo SDB y Coordinador) */}
-          {isFullAdmin && (
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-extrabold text-slate-700 uppercase">
-                  Asignar a responsable(s) (puedes elegir varios)
-                </label>
-                {(form.assignedToUids || []).length > 0 && (
-                  <span className="text-[11px] font-extrabold text-pastoral">
-                    {(form.assignedToUids || []).length} seleccionado(s)
-                  </span>
-                )}
-              </div>
-              {teamUsers.length === 0 ? (
-                <p className="text-xs text-slate-400">Cargando usuarios del equipo...</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {teamUsers.map((u) => {
-                    const currentUids = form.assignedToUids || [];
-                    const active = currentUids.includes(u.uid);
-                    return (
-                      <button
-                        key={u.uid}
-                        type="button"
-                        onClick={() => {
-                          const nextUids = active
-                            ? currentUids.filter((id) => id !== u.uid)
-                            : [...currentUids, u.uid];
-                          setForm((prev) => ({
-                            ...prev,
-                            assignedToUids: nextUids,
-                            plantel:
-                              nextUids.length === 1 && u.plantel && u.plantel !== 'General'
-                                ? u.plantel
-                                : prev.plantel,
-                          }));
-                        }}
-                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-all ${
-                          active
-                            ? 'bg-pastoral text-white border-pastoral shadow-sm'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-pastoral/40'
-                        }`}
-                      >
-                        <span>{active ? '✓' : '+'}</span>
-                        <span>
-                          {u.name || u.email} ({u.plantel || 'General'})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Si es alcance Plantel y es SDB / Coordinador (o General), elegir a qué plantel va */}
-          {form.scope === 'plantel' && (isFullAdmin || userPlantel === 'General') && (
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-                Plantel destino
-              </label>
-              <select
-                value={form.plantel}
-                onChange={(e) => setForm({ ...form, plantel: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
-              >
-                <option value="Glandorff">Glandorff</option>
-                <option value="Kennedy">Kennedy</option>
-                <option value="Cordilleras">Cordilleras</option>
-              </select>
-            </div>
-          )}
-
-          {/* Derivado de un evento del calendario (opcional) */}
-          <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-              Derivar de un evento del calendario (opcional)
-            </label>
-            <select
-              value={form.linkedEventId}
-              onChange={(e) => setForm({ ...form, linkedEventId: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm bg-white"
-            >
-              <option value="">— Ninguno (pendiente independiente) —</option>
-              {selectableEvents.map((ev) => (
-                <option key={`${ev.source}-${ev.id}`} value={ev.id}>
-                  {ev.date} · {ev.title} ({ev.plantel})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-                Prioridad
-              </label>
-              <select
-                value={form.priority}
-                onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="Alta">Alta</option>
-                <option value="Media">Media</option>
-                <option value="Baja">Baja</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-                Fecha límite (opcional)
-              </label>
-              <input
-                type="date"
-                value={form.dueDate}
-                onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
-              Notas (opcional)
-            </label>
-            <textarea
-              rows={2}
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Detalles, contactos o recordatorios..."
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            {editingTaskId && (
-              <button
-                type="button"
-                onClick={cancelEditing}
-                className="rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-sm px-4 py-3 transition-colors"
-              >
-                Cancelar
-              </button>
-            )}
-            <button
-              type="submit"
-              className="flex-1 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-sm py-3 shadow-sm transition-colors"
-            >
-              {editingTaskId ? 'Guardar Cambios' : 'Guardar Pendiente'}
-            </button>
-          </div>
-        </form>
-
+      {/* Lista de Pendientes a ancho completo */}
+      <div className="space-y-4">
         {/* Lista de Pendientes */}
-        <div className="lg:col-span-7 space-y-4">
+        <div className="space-y-4">
           {/* Filtro por Plantel (exclusivo para SDB / Coordinador) */}
           {isFullAdmin && (
             <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-card flex flex-wrap items-center justify-between gap-2">
@@ -1203,6 +990,216 @@ export function TasksView({
           )}
         </div>
       </div>
+
+      {/* Modal Configurar / Agregar / Editar Pendiente */}
+      <Modal
+        open={formModalOpen}
+        onClose={cancelEditing}
+        title={editingTaskId ? 'Editar Pendiente' : 'Nuevo Pendiente'}
+        subtitle="Configura el alcance, responsables, fecha límite y prioridad."
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              ¿Qué hay que hacer? *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="Ej. Confirmar flores y manteles para la misa"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:border-pastoral"
+            />
+          </div>
+
+          {/* Selector de Alcance */}
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1.5">
+              Alcance del pendiente
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {SCOPE_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const isActive = form.scope === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setForm({ ...form, scope: opt.id })}
+                    className={`flex sm:flex-col items-center sm:items-start gap-2.5 sm:gap-1.5 rounded-2xl border p-3 text-left transition-all ${
+                      isActive
+                        ? 'bg-pastoral/5 border-pastoral ring-1 ring-pastoral/20'
+                        : 'bg-slate-50/70 border-slate-200 hover:bg-white'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? 'text-pastoral' : 'text-slate-400'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900">{opt.label}</div>
+                      <div className="text-[11px] text-slate-500 leading-snug">{opt.desc}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Asignar a uno o varios usuarios del equipo (solo SDB y Coordinador) */}
+          {isFullAdmin && (
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                  Asignar a responsable(s) (puedes elegir varios)
+                </label>
+                {(form.assignedToUids || []).length > 0 && (
+                  <span className="text-[11px] font-extrabold text-pastoral">
+                    {(form.assignedToUids || []).length} seleccionado(s)
+                  </span>
+                )}
+              </div>
+              {teamUsers.length === 0 ? (
+                <p className="text-xs text-slate-400">Cargando usuarios del equipo...</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {teamUsers.map((u) => {
+                    const currentUids = form.assignedToUids || [];
+                    const active = currentUids.includes(u.uid);
+                    return (
+                      <button
+                        key={u.uid}
+                        type="button"
+                        onClick={() => {
+                          const nextUids = active
+                            ? currentUids.filter((id) => id !== u.uid)
+                            : [...currentUids, u.uid];
+                          setForm((prev) => ({
+                            ...prev,
+                            assignedToUids: nextUids,
+                            plantel:
+                              nextUids.length === 1 && u.plantel && u.plantel !== 'General'
+                                ? u.plantel
+                                : prev.plantel,
+                          }));
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-all ${
+                          active
+                            ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-pastoral/40'
+                        }`}
+                      >
+                        <span>{active ? '✓' : '+'}</span>
+                        <span>
+                          {u.name || u.email} ({u.plantel || 'General'})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Si es alcance Plantel y es SDB / Coordinador (o General), elegir a qué plantel va */}
+          {form.scope === 'plantel' && (isFullAdmin || userPlantel === 'General') && (
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Plantel destino
+              </label>
+              <select
+                value={form.plantel}
+                onChange={(e) => setForm({ ...form, plantel: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+              >
+                <option value="Glandorff">Glandorff</option>
+                <option value="Kennedy">Kennedy</option>
+                <option value="Cordilleras">Cordilleras</option>
+              </select>
+            </div>
+          )}
+
+          {/* Derivado de un evento del calendario (opcional) */}
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              Derivar de un evento del calendario (opcional)
+            </label>
+            <select
+              value={form.linkedEventId}
+              onChange={(e) => setForm({ ...form, linkedEventId: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm bg-white"
+            >
+              <option value="">— Ninguno (pendiente independiente) —</option>
+              {selectableEvents.map((ev) => (
+                <option key={`${ev.source}-${ev.id}`} value={ev.id}>
+                  {ev.date} · {ev.title} ({ev.plantel})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Prioridad
+              </label>
+              <select
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                <option value="Alta">Alta</option>
+                <option value="Media">Media</option>
+                <option value="Baja">Baja</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+                Fecha límite (opcional)
+              </label>
+              <input
+                type="date"
+                value={form.dueDate}
+                onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-extrabold text-slate-700 uppercase mb-1">
+              Notas (opcional)
+            </label>
+            <textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Detalles, contactos o recordatorios..."
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={cancelEditing}
+              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm px-4 py-2.5 transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 shadow-sm transition-colors"
+            >
+              {editingTaskId ? 'Guardar Cambios' : 'Guardar Pendiente'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

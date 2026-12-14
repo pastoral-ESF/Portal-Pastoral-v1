@@ -3,7 +3,221 @@
 // y subir respaldos completos de la base de datos a Google Drive.
 
 import { getDimensionById, getSubdimensionById } from '../constants/esaCatalog';
-import { getPepsalAreaById, getPepsalRetoById } from '../constants/pepsalCatalog';
+import { PEPSAL_AREAS, getPepsalAreaById, getPepsalRetoById } from '../constants/pepsalCatalog';
+
+const VALID_MJS_GAME_MOMENTS = [
+  'Bienvenida / Rompehielos',
+  'Durante el tema',
+  'Dinámica central',
+  'Cierre',
+];
+
+export const APPS_SCRIPT_GEMINI_SNIPPET = `// =========================================================================
+// AGREGAR EN TU GOOGLE APPS SCRIPT (pastoral@esfersalesianos.edu.mx)
+// 1. En el menú izquierdo: Configuración del proyecto (engrane) ->
+//    Propiedades de la secuencia de comandos -> Agregar propiedad:
+//    Propiedad: GEMINI_API_KEY   |   Valor: <tu API Key de Google AI Studio>
+// 2. Dentro de tu switch(action) en doPost(e), agrega este case:
+//    case 'generateMjsSession':
+//      return ContentService
+//        .createTextOutput(JSON.stringify(handleGenerateMjsSession(data)))
+//        .setMimeType(ContentService.MimeType.JSON);
+// 3. Implementa (Nueva implementación -> Versión nueva) para activar cambios.
+// =========================================================================
+
+function handleGenerateMjsSession(data) {
+  var props = PropertiesService.getScriptProperties();
+  var apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: 'Falta configurar GEMINI_API_KEY en Propiedades del Script de Google Apps Script.'
+    };
+  }
+
+  var prompt = String((data && data.prompt) || '').trim();
+  if (!prompt) {
+    return { ok: false, error: 'Falta el prompt para generar la sesión MJS.' };
+  }
+
+  var models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  var lastError = 'No se pudo obtener respuesta de Gemini.';
+
+  for (var i = 0; i < models.length; i++) {
+    var model = models[i];
+    var endpoint =
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      model +
+      ':generateContent?key=' +
+      encodeURIComponent(apiKey);
+
+    var payload = {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.75,
+        responseMimeType: 'application/json'
+      }
+    };
+
+    var res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+
+    var code = res.getResponseCode();
+    var bodyText = res.getContentText();
+    if (code >= 200 && code < 300) {
+      var json = JSON.parse(bodyText);
+      var raw =
+        (json &&
+          json.candidates &&
+          json.candidates[0] &&
+          json.candidates[0].content &&
+          json.candidates[0].content.parts &&
+          json.candidates[0].content.parts[0] &&
+          json.candidates[0].content.parts[0].text) ||
+        '';
+      var clean = String(raw)
+        .replace(/^\\s*\`\`\`json\\s*/i, '')
+        .replace(/^\\s*\`\`\`\\s*/i, '')
+        .replace(/\\s*\`\`\`\\s*$/i, '')
+        .trim();
+      var session = JSON.parse(clean);
+      return { ok: true, model: model, session: session };
+    }
+
+    lastError = 'Gemini HTTP ' + code + ': ' + bodyText.slice(0, 250);
+    if (code !== 404) {
+      break;
+    }
+  }
+
+  return { ok: false, error: lastError };
+}`;
+
+export function buildMjsAiPrompt({
+  topic = '',
+  association = '',
+  plantel = '',
+  level = '',
+  durationMinutes = '60',
+  pepsalAreaId = '',
+  extraNotes = '',
+} = {}) {
+  const pepsalArea = pepsalAreaId ? getPepsalAreaById(pepsalAreaId) : null;
+  const pepsalListText = PEPSAL_AREAS.map(
+    (a) => `- "${a.id}": ${a.name} (${a.objective})`
+  ).join('\n');
+
+  return [
+    'Eres un asesor de Pastoral Juvenil Salesiana (Movimiento Juvenil Salesiano - MJS) de ESFER Salesianos Chihuahua.',
+    'Diseña una sesión formativa práctica, alegre, juvenil y fiel al Sistema Preventivo de Don Bosco (Razón, Religión y Amorevolezza).',
+    '',
+    'DATOS DE CONTEXTO:',
+    `- Tema o idea central: ${String(topic || '').trim() || 'Propón un tema formativo salesiano relevante'}`,
+    `- Asociación MJS: ${association || 'Movimiento Juvenil Salesiano'}`,
+    `- Plantel: ${plantel || 'ESFER Salesianos Chihuahua'}`,
+    level ? `- Nivel / Edad del grupo: ${level}` : '- Nivel / Edad: adapta el lenguaje al grupo escolar de la asociación',
+    `- Duración aproximada total: ${durationMinutes || 60} minutos`,
+    pepsalArea
+      ? `- Dimensión PEPSAL sugerida: ${pepsalArea.id} (${pepsalArea.name})`
+      : '- Dimensión PEPSAL: elige la más adecuada según el tema',
+    extraNotes ? `- Notas o realidad del grupo: ${String(extraNotes).trim()}` : '',
+    '',
+    'CATÁLOGO DE DIMENSIONES PEPSAL OFICIALES (usa exactamente uno de estos IDs en "pepsalAreaId"):',
+    pepsalListText,
+    '',
+    'MOMENTOS VÁLIDOS PARA JUEGOS/DINÁMICAS (usa exactamente uno en cada juego):',
+    VALID_MJS_GAME_MOMENTS.map((m) => `- "${m}"`).join('\n'),
+    '',
+    'DEVUELVE EXCLUSIVAMENTE UN OBJETO JSON VÁLIDO (sin texto adicional ni markdown) con esta estructura exacta:',
+    '{',
+    '  "title": "Título atractivo de la sesión",',
+    '  "objective": "Objetivo formativo claro en 1 o 2 oraciones (verbo en infinitivo + finalidad pastoral)",',
+    '  "pepsalAreaId": "PEPSAL-EP | PEPSAL-EC | PEPSAL-EA | PEPSAL-VOC",',
+    '  "pepsalNote": "Explicación breve de cómo conecta con la dimensión PEPSAL elegida",',
+    '  "materials": "Lista separada por comas de todos los materiales necesarios",',
+    '  "bibleQuote": "Cita bíblica o frase de Don Bosco (ej. Jn 15, 12-17)",',
+    '  "ubicacion": "1. Ubicación (Ver): cómo introducir el tema desde la realidad concreta y preguntas disparadoras para los muchachos",',
+    '  "iluminacion": "2. Iluminación (Juzgar): desarrollo del mensaje desde el Evangelio, la Iglesia y el carisma de Don Bosco, en lenguaje cercano",',
+    '  "apropiacion": "3. Apropiación (Actuar): actividad práctica, preguntas para compartir en equipo y compromiso concreto de la semana",',
+    '  "celebracion": "4. Celebración (Orar): oración guiada, signo simbólico breve y canto o agradecimiento final",',
+    '  "games": [',
+    '    {',
+    '      "name": "Nombre del juego o dinámica",',
+    '      "moment": "Bienvenida / Rompehielos",',
+    '      "duration": "15 min",',
+    '      "materials": "Materiales del juego o Ninguno",',
+    '      "explanation": "Reglas paso a paso claras y seguras para animadores"',
+    '    }',
+    '  ]',
+    '}',
+    '',
+    'Incluye al menos 2 juegos o dinámicas acordes a la duración y edad.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function normalizeMjsAiSuggestion(rawInput) {
+  let obj = rawInput;
+  if (typeof rawInput === 'string') {
+    const cleaned = rawInput
+      .replace(/^\s*```json\s*/i, '')
+      .replace(/^\s*```\s*/i, '')
+      .replace(/\s*```\s*$/i, '')
+      .trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    const jsonSlice =
+      firstBrace !== -1 && lastBrace > firstBrace
+        ? cleaned.slice(firstBrace, lastBrace + 1)
+        : cleaned;
+    obj = JSON.parse(jsonSlice);
+  }
+  if (!obj || typeof obj !== 'object') {
+    throw new Error('La respuesta de IA no tiene el formato JSON esperado.');
+  }
+
+  const validAreaIds = new Set(PEPSAL_AREAS.map((a) => a.id));
+  const pepsalAreaId = validAreaIds.has(String(obj.pepsalAreaId || '').trim())
+    ? String(obj.pepsalAreaId).trim()
+    : '';
+
+  const gamesRaw = Array.isArray(obj.games) ? obj.games : [];
+  const games = gamesRaw
+    .map((g, idx) => {
+      const momentCandidate = String(g?.moment || '').trim();
+      const moment = VALID_MJS_GAME_MOMENTS.includes(momentCandidate)
+        ? momentCandidate
+        : VALID_MJS_GAME_MOMENTS[0];
+      return {
+        id: `g-ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        name: String(g?.name || '').trim(),
+        moment,
+        duration: String(g?.duration || '').trim(),
+        materials: String(g?.materials || '').trim(),
+        explanation: String(g?.explanation || '').trim(),
+      };
+    })
+    .filter((g) => g.name || g.explanation);
+
+  return {
+    title: String(obj.title || '').trim(),
+    objective: String(obj.objective || '').trim(),
+    pepsalAreaId,
+    pepsalNote: String(obj.pepsalNote || '').trim(),
+    materials: String(obj.materials || '').trim(),
+    bibleQuote: String(obj.bibleQuote || '').trim(),
+    ubicacion: String(obj.ubicacion || '').trim(),
+    iluminacion: String(obj.iluminacion || '').trim(),
+    apropiacion: String(obj.apropiacion || '').trim(),
+    celebracion: String(obj.celebracion || '').trim(),
+    games,
+  };
+}
 
 let cachedLogosPromise = null;
 
@@ -269,5 +483,24 @@ export const automationService = {
       },
     });
     return { sent: true, email: toEmail };
+  },
+
+  async generateMjsSessionSuggestion(portalSettings, params = {}) {
+    const prompt = buildMjsAiPrompt(params);
+    const result = await callAppsScript(portalSettings, 'generateMjsSession', {
+      topic: params.topic || '',
+      association: params.association || '',
+      plantel: params.plantel || '',
+      level: params.level || '',
+      durationMinutes: params.durationMinutes || '60',
+      pepsalAreaId: params.pepsalAreaId || '',
+      extraNotes: params.extraNotes || '',
+      prompt,
+    });
+    const normalized = normalizeMjsAiSuggestion(result.session || result.data || result.text);
+    return {
+      model: result.model || 'gemini',
+      session: normalized,
+    };
   },
 };

@@ -272,6 +272,7 @@ export function BackstageRouter({
           resources={db.mjsResources}
           role={backstageRole}
           currentUser={currentUser}
+          portalSettings={db.portalSettings}
           onAddResource={handlers.handleAddMjsResource}
           onDeleteResource={handlers.handleDeleteMjsResource}
           onPrintSession={handlers.handlePrintMjsSession}

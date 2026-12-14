@@ -14,7 +14,13 @@ import {
   Download,
   Upload,
   AlertTriangle,
+  Sparkles,
+  Copy,
+  Code2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { APPS_SCRIPT_GEMINI_SNIPPET } from '../../services/automationService';
 import {
   DIRECTORY_PLANTELES,
   PLANTEL_DIRECTORY_GROUPS,
@@ -66,6 +72,18 @@ export function AdminBackupTab({
   handleMigrateToCollections,
 }) {
   const alreadySharded = Boolean(portalSettings?.shardedCollectionsReady);
+  const [showGeminiSnippet, setShowGeminiSnippet] = React.useState(false);
+  const [copiedGeminiSnippet, setCopiedGeminiSnippet] = React.useState(false);
+
+  const handleCopyGeminiSnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(APPS_SCRIPT_GEMINI_SNIPPET);
+      setCopiedGeminiSnippet(true);
+      setTimeout(() => setCopiedGeminiSnippet(false), 2500);
+    } catch {
+      // ignore clipboard errors on restricted origins
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -224,6 +242,83 @@ export function AdminBackupTab({
                 : 'Respaldar base de datos en Drive ahora'}
             </span>
           </button>
+        </div>
+
+        {/* Asistente IA Gemini para Planeador MJS */}
+        <div className="pt-5 border-t border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  Asistente IA para Sesiones MJS (Google Gemini)
+                </h3>
+                <p className="text-xs text-slate-500 max-w-2xl">
+                  Tu Google Apps Script actúa como puente seguro para que la clave de Gemini nunca
+                  quede expuesta en el navegador.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGeminiSnippet((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 px-3.5 py-2 text-xs font-extrabold transition-colors"
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              <span>{showGeminiSnippet ? 'Ocultar código Apps Script' : 'Ver código e instrucciones IA'}</span>
+              {showGeminiSnippet ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          {showGeminiSnippet && (
+            <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-4 space-y-3">
+              <ol className="text-xs text-slate-700 space-y-1.5 list-decimal pl-4">
+                <li>
+                  Entra a{' '}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-violet-700 underline"
+                  >
+                    Google AI Studio (aistudio.google.com/apikey)
+                  </a>{' '}
+                  con la cuenta de Pastoral y crea una clave gratuita (<strong>Create API key</strong>).
+                </li>
+                <li>
+                  En tu Google Apps Script → menú izquierdo <strong>Configuración del proyecto</strong>{' '}
+                  (engrane) → <strong>Propiedades de la secuencia de comandos</strong> → agrega la
+                  propiedad <code>GEMINI_API_KEY</code> con esa clave.
+                </li>
+                <li>
+                  Agrega la función <code>handleGenerateMjsSession(data)</code> y el{' '}
+                  <code>case &apos;generateMjsSession&apos;:</code> dentro de tu <code>doPost(e)</code>.
+                </li>
+                <li>
+                  Haz clic en <strong>Implementar → Gestionar implementaciones → Editar (lápiz) → Nueva versión</strong>.
+                </li>
+              </ol>
+
+              <div className="relative">
+                <div className="flex items-center justify-between bg-slate-900 text-slate-200 px-3.5 py-2 rounded-t-xl text-[11px] font-bold">
+                  <span>Fragmento para Code.gs (Apps Script)</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyGeminiSnippet}
+                    className="inline-flex items-center gap-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white px-2.5 py-1 text-[11px] font-extrabold"
+                  >
+                    <Copy className="h-3 w-3" />
+                    <span>{copiedGeminiSnippet ? '¡Copiado!' : 'Copiar código'}</span>
+                  </button>
+                </div>
+                <pre className="rounded-b-xl bg-slate-950 text-emerald-300 p-3.5 text-[11px] overflow-x-auto max-h-64 leading-relaxed font-mono">
+                  {APPS_SCRIPT_GEMINI_SNIPPET}
+                </pre>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Recordatorios Programados por Correo */}

@@ -23,8 +23,10 @@ import {
   AlertCircle,
   Save,
   RotateCcw,
+  Wand2,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
+import { MjsAiAssistantModal } from './MjsAiAssistantModal';
 import { ROLES, isPastoralTeamRole, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { PEPSAL_AREAS, getPepsalAreaById } from '../../constants/pepsalCatalog';
 import { getMjsAssociationLogo } from '../../constants/mjsLogos';
@@ -87,6 +89,7 @@ function createBlankAnnex() {
 export function MjsSessionPlannerPanel({
   role,
   currentUser,
+  portalSettings,
   onPrintSession,
   onToast,
 }) {
@@ -106,6 +109,7 @@ export function MjsSessionPlannerPanel({
   // Modales: Ver / Crear-Editar
   const [viewingSession, setViewingSession] = useState(null);
   const [editingSession, setEditingSession] = useState(null);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [importingWord, setImportingWord] = useState(false);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
@@ -257,6 +261,69 @@ export function MjsSessionPlannerPanel({
     setEditingSession(
       createBlankSession(defaultAssoc, currentUser?.plantel || 'Glandorff', currentUser?.name || '')
     );
+  };
+
+  const openAiAssistant = () => {
+    setAiModalOpen(true);
+  };
+
+  const handleApplyAiSuggestion = (aiData, { fillEmptyOnly = false } = {}) => {
+    const defaultAssoc = allowedAssociations[0] || MJS_DIRECTORY_ASSOCIATIONS[0];
+    setEditingSession((prev) => {
+      const base =
+        prev ||
+        createBlankSession(
+          aiData.association || defaultAssoc,
+          aiData.plantel || currentUser?.plantel || 'Glandorff',
+          currentUser?.name || ''
+        );
+
+      const pick = (curVal, aiVal) => {
+        if (!fillEmptyOnly) return aiVal || curVal || '';
+        return String(curVal || '').trim() ? curVal : aiVal || '';
+      };
+
+      const assocChoice =
+        isAnimador && allowedAssociations.length > 0 && !allowedAssociations.includes(aiData.association)
+          ? base.association
+          : aiData.association || base.association;
+      const plantelChoice = aiData.plantel || base.plantel;
+      const validLevels = getLevelsForSession(assocChoice, plantelChoice);
+      const levelChoice = validLevels.includes(aiData.level)
+        ? aiData.level
+        : validLevels.includes(base.level)
+          ? base.level
+          : '';
+
+      const existingGames = Array.isArray(base.games) ? base.games : [];
+      const suggestedGames = Array.isArray(aiData.games) ? aiData.games : [];
+      const nextGames = fillEmptyOnly
+        ? existingGames.length > 0
+          ? existingGames
+          : suggestedGames
+        : suggestedGames.length > 0
+          ? suggestedGames
+          : existingGames;
+
+      return {
+        ...base,
+        association: assocChoice,
+        plantel: plantelChoice,
+        level: levelChoice,
+        title: pick(base.title, aiData.title),
+        objective: pick(base.objective, aiData.objective),
+        pepsalAreaId: pick(base.pepsalAreaId, aiData.pepsalAreaId),
+        pepsalNote: pick(base.pepsalNote, aiData.pepsalNote),
+        materials: pick(base.materials, aiData.materials),
+        bibleQuote: pick(base.bibleQuote, aiData.bibleQuote),
+        ubicacion: pick(base.ubicacion, aiData.ubicacion),
+        iluminacion: pick(base.iluminacion, aiData.iluminacion),
+        apropiacion: pick(base.apropiacion, aiData.apropiacion),
+        celebracion: pick(base.celebracion, aiData.celebracion),
+        games: nextGames,
+      };
+    });
+    onToast?.('Borrador sugerido cargado en el editor. Ajusta lo que necesites antes de guardar.', 'success');
   };
 
   const handleDuplicateSession = (session) => {
@@ -470,6 +537,14 @@ export function MjsSessionPlannerPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openAiAssistant}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white px-3.5 py-2 text-xs font-extrabold shadow-sm transition-all"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span>Sugerir tema con IA</span>
+            </button>
             <button
               type="button"
               onClick={openNewSession}
@@ -886,13 +961,21 @@ export function MjsSessionPlannerPanel({
       >
         {editingSession && (
           <form onSubmit={handleSaveSession} className="space-y-5">
-            {/* Barra superior: Importar Word (.docx) */}
+            {/* Barra superior: Importar Word (.docx) + Asistente IA */}
             <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-indigo-950">
-                <strong className="font-black">¿Ya tienes el tema escrito en Word?</strong>{' '}
-                Impórtalo directamente (funciona aunque no esté en tablas) y solo afina los detalles.
+                <strong className="font-black">¿Necesitas ayuda o ya tienes el tema en Word?</strong>{' '}
+                Genera ideas con Gemini o importa un archivo <code>.docx</code> para afinar detalles.
               </div>
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openAiAssistant}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white px-3.5 py-2 text-xs font-extrabold shadow-xs"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>Sugerir con IA (Gemini)</span>
+                </button>
                 <input
                   ref={wordInputRef}
                   type="file"
@@ -1398,6 +1481,24 @@ export function MjsSessionPlannerPanel({
           </form>
         )}
       </Modal>
+
+      <MjsAiAssistantModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        portalSettings={portalSettings}
+        associationChoices={associationChoicesForEditor}
+        initialSession={editingSession}
+        hasExistingContent={Boolean(
+          editingSession &&
+            (editingSession.objective?.trim() ||
+              editingSession.ubicacion?.trim() ||
+              editingSession.iluminacion?.trim() ||
+              editingSession.apropiacion?.trim() ||
+              editingSession.celebracion?.trim())
+        )}
+        onApplySuggestion={handleApplyAiSuggestion}
+        onToast={onToast}
+      />
     </div>
   );
 }

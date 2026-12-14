@@ -92,6 +92,7 @@ export function MjsRepositoryView({
   resources,
   role,
   currentUser,
+  portalSettings,
   onAddResource,
   onDeleteResource,
   onPrintSession,
@@ -320,6 +321,7 @@ export function MjsRepositoryView({
         <MjsSessionPlannerPanel
           role={role}
           currentUser={currentUser}
+          portalSettings={portalSettings}
           onPrintSession={onPrintSession}
           onToast={onToast}
         />

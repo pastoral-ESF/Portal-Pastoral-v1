@@ -59,6 +59,8 @@ const PLANTEL_DOT_COLORS = {
   Kennedy: 'bg-pastoral-cyan',
   Cordilleras: 'bg-lime-600',
   General: 'bg-amber-500',
+  'TSJB (Templo San Juan Bosco)': 'bg-purple-600',
+  Otro: 'bg-slate-500',
 };
 
 const PLANTEL_TACTILE_STYLES = {
@@ -85,6 +87,18 @@ const PLANTEL_TACTILE_STYLES = {
     noteChip: 'bg-[#FDEFC7] text-amber-950 border-amber-300/70 hover:bg-[#FCE6A6]',
     pin: 'bg-[#FBB03B] ring-amber-200',
     accentBar: 'bg-[#FBB03B]',
+  },
+  'TSJB (Templo San Juan Bosco)': {
+    card: 'bg-[#FAF5FF] border-purple-200/90 hover:border-purple-400',
+    noteChip: 'bg-[#F3E8FF] text-purple-950 border-purple-200 hover:bg-[#E9D5FF]',
+    pin: 'bg-purple-600 ring-purple-200',
+    accentBar: 'bg-purple-600',
+  },
+  Otro: {
+    card: 'bg-slate-50 border-slate-200/90 hover:border-slate-400',
+    noteChip: 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200',
+    pin: 'bg-slate-500 ring-slate-200',
+    accentBar: 'bg-slate-500',
   },
 };
 

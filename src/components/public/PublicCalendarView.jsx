@@ -36,6 +36,8 @@ const PLANTEL_CHIP_STYLES = {
   Kennedy: 'bg-pastoral-cyan text-white hover:bg-sky-600',
   Cordilleras: 'bg-lime-600 text-white hover:bg-lime-700',
   General: 'bg-amber-500 text-white hover:bg-amber-600',
+  'TSJB (Templo San Juan Bosco)': 'bg-purple-600 text-white hover:bg-purple-700',
+  Otro: 'bg-slate-500 text-white hover:bg-slate-600',
 };
 
 const PLANTEL_DOT_COLORS = {
@@ -43,6 +45,8 @@ const PLANTEL_DOT_COLORS = {
   Kennedy: 'bg-pastoral-cyan',
   Cordilleras: 'bg-lime-600',
   General: 'bg-amber-500',
+  'TSJB (Templo San Juan Bosco)': 'bg-purple-600',
+  Otro: 'bg-slate-500',
 };
 
 function formatHumanDate(dateStr) {

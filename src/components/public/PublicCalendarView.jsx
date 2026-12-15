@@ -8,11 +8,13 @@ import {
   ChevronLeft,
   ChevronRight,
   UserPlus,
+  Download,
 } from 'lucide-react';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 import { CalendarExportMenu } from '../common/CalendarExportMenu';
 import { Modal } from '../common/Modal';
 import { buildRegistrationLink } from '../../services/registrationService';
+import { downloadCalendarIcsFeed } from '../../utils/calendarExport';
 
 const MONTH_NAMES = [
   'Enero',
@@ -162,31 +164,54 @@ export function PublicCalendarView({ events, eventRegistrationConfigs = {}, onTo
           </p>
         </div>
 
-        {/* Selector claro de vista: Tarjetas (predeterminada) vs Calendario */}
-        <div className="inline-flex items-center bg-white border border-slate-200 rounded-2xl p-1 self-start shadow-card">
+        {/* Selector claro de vista: Tarjetas (predeterminada) vs Calendario + Descarga ICS */}
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="inline-flex items-center bg-white border border-slate-200 rounded-2xl p-1 shadow-card">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                viewMode === 'cards'
+                  ? 'bg-pastoral text-white shadow-sm'
+                  : 'text-slate-600 hover:text-pastoral'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4" />
+              <span>Vista Tarjetas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('calendar')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+                viewMode === 'calendar'
+                  ? 'bg-pastoral text-white shadow-sm'
+                  : 'text-slate-600 hover:text-pastoral'
+              }`}
+            >
+              <CalendarDays className="h-4 w-4" />
+              <span>Vista Calendario</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setViewMode('cards')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-              viewMode === 'cards'
-                ? 'bg-pastoral text-white shadow-sm'
-                : 'text-slate-600 hover:text-pastoral'
-            }`}
+            disabled={filteredEvents.length === 0}
+            onClick={() => {
+              downloadCalendarIcsFeed(
+                filteredEvents,
+                `calendario-pastoral-${selectedPlantel.toLowerCase()}.ics`,
+                `Pastoral ESFER (${selectedPlantel})`
+              );
+              onToast?.(
+                `Calendario .ics descargado con ${filteredEvents.length} evento(s)`,
+                'success'
+              );
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white border border-slate-200 hover:border-pastoral/40 text-slate-700 hover:text-pastoral disabled:opacity-40 text-xs font-extrabold shadow-card transition-all"
+            title="Importar todos estos eventos a Google Calendar, Apple Calendar u Outlook"
           >
-            <LayoutGrid className="h-4 w-4" />
-            <span>Vista Tarjetas</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('calendar')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
-              viewMode === 'calendar'
-                ? 'bg-pastoral text-white shadow-sm'
-                : 'text-slate-600 hover:text-pastoral'
-            }`}
-          >
-            <CalendarDays className="h-4 w-4" />
-            <span>Vista Calendario</span>
+            <Download className="h-3.5 w-3.5" />
+            <span>Descargar .ics</span>
           </button>
         </div>
       </div>

@@ -25,6 +25,7 @@ import { evaluationService } from '../../services/evaluationService';
 import { authService } from '../../services/authService';
 import { Modal } from '../common/Modal';
 import { EvaluationPresentationModal } from './EvaluationPresentationModal';
+import { EvaluationAiSummaryModal } from './EvaluationAiSummaryModal';
 import { PLANTELES, PLANTEL_BADGE_STYLES } from '../../constants/config';
 
 const MATURITY_SHORT_LABELS = {
@@ -197,6 +198,7 @@ export function EvaluationCenterView({
 
   // Estado del modal de Presentación en Pantalla Completa (pregunta por pregunta)
   const [presentationOpen, setPresentationOpen] = useState(false);
+  const [aiSummaryOpen, setAiSummaryOpen] = useState(false);
 
   // Estado del modal para crear Evaluación Institucional / Libre (sin calendario)
   const [newInstOpen, setNewInstOpen] = useState(false);
@@ -947,6 +949,16 @@ export function EvaluationCenterView({
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 <span>Actualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiSummaryOpen(true)}
+                disabled={filteredResponses.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-40 text-white px-3.5 py-2 text-xs font-extrabold shadow-sm transition-colors"
+                title="Generar resumen ejecutivo con IA de los resultados y comentarios"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Resumen IA</span>
               </button>
               <button
                 type="button"
@@ -1854,6 +1866,31 @@ export function EvaluationCenterView({
         questionStats={questionStats}
         openComments={openComments}
         templates={templates}
+      />
+
+      <EvaluationAiSummaryModal
+        open={aiSummaryOpen}
+        onClose={() => setAiSummaryOpen(false)}
+        portalSettings={portalSettings}
+        scopeTitle={
+          eventFilter !== 'Todos'
+            ? distinctEvents.find((e) => e.id === eventFilter)?.title || 'Evaluación Pastoral'
+            : eventBreakdown.length === 1
+            ? eventBreakdown[0].title
+            : 'Resultados Consolidados de Evaluaciones'
+        }
+        plantelLabel={plantelFilter === 'Todos' ? 'Todos los planteles' : `Plantel ${plantelFilter}`}
+        totalResponses={filteredResponses.length}
+        globalAverage={globalAvg}
+        scaleMax={globalScaleMax}
+        audienceBreakdown={
+          eventBreakdown.length === 1
+            ? eventBreakdown[0].audiences
+            : []
+        }
+        questionStats={questionStats}
+        openComments={openComments}
+        onToast={onToast}
       />
     </div>
   );

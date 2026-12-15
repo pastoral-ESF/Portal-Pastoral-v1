@@ -96,3 +96,61 @@ export function downloadIcsFile(event) {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function downloadCalendarIcsFeed(
+  events = [],
+  fileName = 'calendario-pastoral-esfer.ics',
+  calName = 'Pastoral ESFER Salesianos'
+) {
+  const dtStamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const icsLines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//ESFER Salesianos//Portal Pastoral//ES',
+    `X-WR-CALNAME:${escapeIcsText(calName)}`,
+    'X-WR-TIMEZONE:America/Chihuahua',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+  ];
+
+  (events || []).forEach((ev) => {
+    if (!ev || !ev.date || !ev.title) return;
+    const startTime = ev.startTime || '09:00';
+    const endTime = ev.endTime || addHoursToTime(startTime, 2);
+    const dtStart = formatDatePart(ev.date, startTime);
+    const dtEnd = formatDatePart(ev.date, endTime);
+    if (!dtStart || !dtEnd) return;
+    const uid = `${ev.id || `${ev.date}-${ev.title.slice(0, 12)}`}@pastoral-esfer.chihuahua`;
+    const description = [
+      ev.description || 'Actividad de la Pastoral ESFER Salesianos Chihuahua.',
+      ev.plantel ? `Plantel: ${ev.plantel}` : '',
+      ev.category ? `Categoría: ${ev.category}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    icsLines.push('BEGIN:VEVENT');
+    icsLines.push(`UID:${uid}`);
+    icsLines.push(`DTSTAMP:${dtStamp}`);
+    icsLines.push(`DTSTART;TZID=America/Chihuahua:${dtStart}`);
+    icsLines.push(`DTEND;TZID=America/Chihuahua:${dtEnd}`);
+    icsLines.push(`SUMMARY:${escapeIcsText(`${ev.title} (${ev.plantel || 'General'})`)}`);
+    icsLines.push(`DESCRIPTION:${escapeIcsText(description)}`);
+    if (ev.location) {
+      icsLines.push(`LOCATION:${escapeIcsText(ev.location)}`);
+    }
+    icsLines.push('END:VEVENT');
+  });
+
+  icsLines.push('END:VCALENDAR');
+
+  const blob = new Blob([icsLines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', fileName);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

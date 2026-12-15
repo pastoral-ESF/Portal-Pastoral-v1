@@ -41,6 +41,7 @@ function sanitizePrivateConfig(raw = {}) {
     googleAutomationUrl: String(raw.googleAutomationUrl || '').trim(),
     googleAutomationSecret: String(raw.googleAutomationSecret || '').trim(),
     googlePublicMailerSecret: String(raw.googlePublicMailerSecret || '').trim(),
+    calendarFeedToken: String(raw.calendarFeedToken || '').trim(),
   };
 }
 

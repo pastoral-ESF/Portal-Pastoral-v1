@@ -25,6 +25,12 @@ import {
   X,
   SlidersHorizontal,
   ChevronDown,
+  Sparkles,
+  Share2,
+  Copy,
+  Check,
+  Download,
+  ExternalLink,
 } from 'lucide-react';
 import {
   PLANTELES,
@@ -35,6 +41,9 @@ import {
 import { CalendarExportMenu } from '../common/CalendarExportMenu';
 import { Modal } from '../common/Modal';
 import { LogoImage } from '../common/LogoImage';
+import { CalendarAiAssistantModal } from './CalendarAiAssistantModal';
+import { automationService } from '../../services/automationService';
+import { downloadCalendarIcsFeed } from '../../utils/calendarExport';
 
 const MONTH_NAMES = [
   'Enero',
@@ -197,6 +206,7 @@ export function CalendarManagerView({
   onOpenRegistration,
   eventRegistrationConfigs = {},
   onDeriveTask,
+  portalSettings = null,
   onToast,
 }) {
   const [plantelFilter, setPlantelFilter] = useState('Todos');
@@ -214,6 +224,9 @@ export function CalendarManagerView({
   const [projectorOpen, setProjectorOpen] = useState(false);
   const [projectorView, setProjectorView] = useState('month'); // 'month' | 'week' | 'day'
   const [projectorFocusEvent, setProjectorFocusEvent] = useState(null);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [feedModalOpen, setFeedModalOpen] = useState(false);
+  const [copiedFeedKey, setCopiedFeedKey] = useState('');
   const [form, setForm] = useState(BLANK_EVENT);
   const [selectedDateIso, setSelectedDateIso] = useState(() => getLocalTodayIso());
   const [monthCursor, setMonthCursor] = useState(() => {
@@ -613,6 +626,26 @@ export function CalendarManagerView({
                   filtersOpen ? 'rotate-180' : ''
                 }`}
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAiModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-xs px-3.5 py-2.5 shadow-sm transition-all shrink-0"
+              title="Consultar eventos de Pastoral, buscar fechas libres o planear con Gemini"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Asistente IA</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFeedModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-extrabold text-xs px-3.5 py-2.5 transition-all shrink-0"
+              title="Suscribirse en Google Calendar / Apple Calendar o descargar archivo .ics"
+            >
+              <Share2 className="h-3.5 w-3.5 text-pastoral" />
+              <span>Sincronizar</span>
             </button>
 
             <button
@@ -2393,6 +2426,138 @@ export function CalendarManagerView({
             </div>
           </div>
         </form>
+      </Modal>
+
+      <CalendarAiAssistantModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        unifiedEvents={unifiedEvents}
+        monthCursor={monthCursor}
+        restrictedPlantel={restrictedPlantel}
+        portalSettings={portalSettings}
+        onSaveQuickEvent={onSaveQuickEvent}
+        onCreateCartaFromEvent={onCreateCartaFromEvent}
+        onSelectEventById={(evId) => {
+          const found = unifiedEvents.find((e) => e.id === evId);
+          if (found) setSelectedEvent(found);
+        }}
+        onToast={onToast}
+      />
+
+      <Modal
+        open={feedModalOpen}
+        onClose={() => setFeedModalOpen(false)}
+        title="Sincronizar Calendario (.ics)"
+        subtitle="Suscribe tu celular (Google Calendar, Apple Calendar u Outlook) o descarga el calendario completo."
+        maxWidth="max-w-xl"
+      >
+        {(() => {
+          const feedUrls = automationService.getCalendarFeedUrls(portalSettings, plantelFilter);
+          const copyUrl = async (key, url) => {
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopiedFeedKey(key);
+              setTimeout(() => setCopiedFeedKey(''), 1800);
+              onToast?.('Enlace .ics copiado', 'success');
+            } catch {
+              onToast?.('No se pudo copiar el enlace', 'error');
+            }
+          };
+          return (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
+                <div className="text-xs font-black text-slate-900">
+                  1. Descarga directa del calendario actual ({filtered.length} evento(s))
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Útil para importar instantáneamente todos los eventos filtrados a tu calendario sin esperar sincronización externa.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadCalendarIcsFeed(
+                      filtered,
+                      `calendario-pastoral-${plantelFilter.toLowerCase()}.ics`,
+                      `Pastoral ESFER (${plantelFilter})`
+                    );
+                    onToast?.('Calendario .ics descargado', 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2 text-xs font-extrabold"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar archivo .ics ({filtered.length})</span>
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+                <div className="text-xs font-black text-pastoral-deep">
+                  2. Enlace vivo de suscripción automática (webcal / Google Calendar)
+                </div>
+                {feedUrls.teamHttps ? (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold text-slate-700">
+                      Feed Privado del Equipo (incluye eventos internos + Cartas Descriptivas):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyUrl('team', feedUrls.teamHttps)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-indigo-200 text-pastoral px-3 py-1.5 text-xs font-extrabold"
+                      >
+                        {copiedFeedKey === 'team' ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedFeedKey === 'team' ? 'Copiado' : 'Copiar enlace del equipo'}</span>
+                      </button>
+                      <a
+                        href={feedUrls.teamWebcal}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-extrabold"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Abrir en Apple / Outlook</span>
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                    Para activar el feed privado del equipo, genera el <strong>Token de Feed (.ics)</strong> en{' '}
+                    <strong>Administración → Respaldos y Automatización</strong> y agrégalo a{' '}
+                    <code>ICS_FEED_TOKEN</code> en Apps Script.
+                  </p>
+                )}
+
+                {feedUrls.publicHttps && (
+                  <div className="space-y-1.5 pt-2 border-t border-indigo-200/70">
+                    <div className="text-[11px] font-bold text-slate-700">
+                      Feed Público (solo eventos visibles para familias):
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyUrl('public', feedUrls.publicHttps)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
+                      >
+                        {copiedFeedKey === 'public' ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedFeedKey === 'public' ? 'Copiado' : 'Copiar enlace público'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[10px] text-slate-500">
+                  En Google Calendar (web): menú izquierdo &quot;Otros calendarios (+)&quot; →{' '}
+                  <strong>Desde URL</strong> → pega el enlace copiado.
+                </p>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
 
       {/* MODO PROYECTOR PARA REUNIONES (Pantalla Completa en vivo) */}

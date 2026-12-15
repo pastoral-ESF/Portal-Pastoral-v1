@@ -164,13 +164,13 @@ export function BackstageRouter({
             setTaskEventIntent(ev);
             setBackstageTab('pendientes');
           }}
+          portalSettings={db.portalSettings}
           eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
           eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
           onDeleteCarta={handlers.handleDeleteCarta}
           onPrintCarta={handlers.handlePrintCarta}
           onBackupCartaToDrive={automationConfigured ? handlers.handleBackupCartaToDrive : null}
           onSendCartaEmail={automationConfigured ? handlers.handleSendCartaEmail : null}
-          portalSettings={db.portalSettings}
           onOpenPepsalTab={() => setBackstageTab('pepsal')}
         />
       )}
@@ -228,6 +228,7 @@ export function BackstageRouter({
             setTaskEventIntent(ev);
             setBackstageTab('pendientes');
           }}
+          portalSettings={db.portalSettings}
           eventEvaluationConfigs={db.eventEvaluationConfigs || {}}
           eventRegistrationConfigs={db.eventRegistrationConfigs || {}}
           onToast={onToast}

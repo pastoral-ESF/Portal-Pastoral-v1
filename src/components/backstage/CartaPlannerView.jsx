@@ -215,6 +215,40 @@ function buildFormFromIntent(intent, restrictedPlantel) {
       'PEPSAL-FE',
       restrictedPlantel || ev.plantel || 'Glandorff'
     );
+    const aiPlan = ev.aiPlan || null;
+    const nextSchedule =
+      aiPlan?.scheduleItems?.length > 0
+        ? aiPlan.scheduleItems.map((s, idx) => ({
+            id: `sch-ai-${Date.now()}-${idx}`,
+            time: s.time || '',
+            activity: s.activity || '',
+            responsible: s.responsible || '',
+            materials: '',
+          }))
+        : base.schedule;
+    const nextPlanta =
+      aiPlan?.plantaItems?.length > 0
+        ? {
+            ...base.plantaFisica,
+            enabled: true,
+            items: aiPlan.plantaItems.map((p, idx) => ({
+              id: `pf-ai-${Date.now()}-${idx}`,
+              material: p.material || '',
+              quantity: p.quantity || '1',
+            })),
+          }
+        : base.plantaFisica;
+    const nextCommissions =
+      aiPlan?.commissions?.length > 0
+        ? aiPlan.commissions.map((c, idx) => ({
+            id: `com-ai-${Date.now()}-${idx}`,
+            what: c.what || '',
+            who: '',
+            how: c.how || '',
+            material: '',
+          }))
+        : base.commissions;
+
     return {
       ...base,
       name: ev.title || '',
@@ -223,10 +257,13 @@ function buildFormFromIntent(intent, restrictedPlantel) {
       startTime: ev.startTime || '09:00',
       endTime: ev.endTime || '12:00',
       location: ev.location || '',
-      objective: ev.description || '',
+      objective: aiPlan?.objective || ev.description || '',
       visibility: ev.visibility || 'interno',
       category: ev.category || 'Pastoral',
       linkedQuickEventId: ev.id,
+      schedule: nextSchedule,
+      plantaFisica: nextPlanta,
+      commissions: nextCommissions,
     };
   }
   const cloned = structuredClone(intent);

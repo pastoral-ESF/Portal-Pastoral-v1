@@ -21,7 +21,10 @@ import {
   ChevronUp,
   KeyRound,
 } from 'lucide-react';
-import { APPS_SCRIPT_GEMINI_SNIPPET } from '../../services/automationService';
+import {
+  APPS_SCRIPT_GEMINI_SNIPPET,
+  APPS_SCRIPT_CALENDAR_EVAL_ICS_SNIPPET,
+} from '../../services/automationService';
 import { APPS_SCRIPT_MEETING_SNIPPET } from '../../services/meetingAiHelpers';
 import {
   DIRECTORY_PLANTELES,
@@ -40,10 +43,14 @@ export function AdminBackupTab({
   setDriveSecret,
   publicMailerSecret,
   setPublicMailerSecret,
+  calendarFeedToken,
+  setCalendarFeedToken,
   showSecret,
   setShowSecret,
   showPublicSecret,
   setShowPublicSecret,
+  showFeedToken,
+  setShowFeedToken,
   onGenerateStrongSecret,
   autoBackupOnApprove,
   setAutoBackupOnApprove,
@@ -51,6 +58,10 @@ export function AdminBackupTab({
   setAutoEmailOnApprove,
   autoEmailRegConfirm,
   setAutoEmailRegConfirm,
+  autoRemindRegistered48h,
+  setAutoRemindRegistered48h,
+  autoRemindPlantaFisica,
+  setAutoRemindPlantaFisica,
   reminderTeamEmails,
   setReminderTeamEmails,
   plantelDirectory,
@@ -86,7 +97,11 @@ export function AdminBackupTab({
   const [copiedGeminiSnippet, setCopiedGeminiSnippet] = React.useState(false);
 
   const activeSnippetText =
-    geminiSnippetKind === 'meetings' ? APPS_SCRIPT_MEETING_SNIPPET : APPS_SCRIPT_GEMINI_SNIPPET;
+    geminiSnippetKind === 'meetings'
+      ? APPS_SCRIPT_MEETING_SNIPPET
+      : geminiSnippetKind === 'calendar_evals'
+      ? APPS_SCRIPT_CALENDAR_EVAL_ICS_SNIPPET
+      : APPS_SCRIPT_GEMINI_SNIPPET;
 
   const handleCopyGeminiSnippet = async () => {
     try {
@@ -246,6 +261,44 @@ export function AdminBackupTab({
               tu clave principal ni Gemini.
             </p>
           </div>
+
+          <div className="md:col-span-2 space-y-1.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/80 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-extrabold text-slate-700 uppercase">
+                Token privado para Feed .ics sincronizable (ICS_FEED_TOKEN)
+              </label>
+              <button
+                type="button"
+                onClick={() => onGenerateStrongSecret?.('feed')}
+                className="inline-flex items-center gap-1 text-[10px] font-extrabold text-indigo-700 hover:text-indigo-900"
+              >
+                <KeyRound className="h-3 w-3" />
+                <span>Generar token de calendario</span>
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type={showFeedToken ? 'text' : 'password'}
+                value={calendarFeedToken || ''}
+                onChange={(e) => setCalendarFeedToken?.(e.target.value)}
+                placeholder="Permite suscribir Google Calendar / Apple Calendar al feed del equipo"
+                className="w-full rounded-xl border border-slate-200 bg-white pl-3 pr-9 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowFeedToken?.((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                title={showFeedToken ? 'Ocultar token' : 'Mostrar token'}
+              >
+                {showFeedToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Guarda este mismo token en Apps Script → Propiedades del script como{' '}
+              <code>ICS_FEED_TOKEN</code> para activar el botón <strong>Sincronizar (.ics)</strong>{' '}
+              en Calendarios.
+            </p>
+          </div>
         </div>
 
         <label className="flex items-start gap-3 rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 cursor-pointer">
@@ -402,13 +455,29 @@ export function AdminBackupTab({
                 >
                   Sesiones MJS
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setGeminiSnippetKind('calendar_evals')}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    geminiSnippetKind === 'calendar_evals'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-white border border-violet-200 text-violet-800'
+                  }`}
+                >
+                  Calendario IA, Evaluaciones, Familias e ICS
+                </button>
               </div>
 
               <div className="relative">
                 <div className="flex items-center justify-between bg-slate-900 text-slate-200 px-3.5 py-2 rounded-t-xl text-[11px] font-bold">
                   <span>
                     Fragmento para Code.gs (
-                    {geminiSnippetKind === 'meetings' ? 'Reuniones y Minutas' : 'Sesiones MJS'})
+                    {geminiSnippetKind === 'meetings'
+                      ? 'Reuniones y Minutas'
+                      : geminiSnippetKind === 'calendar_evals'
+                      ? 'Calendario IA, Evaluaciones, Familias e ICS'
+                      : 'Sesiones MJS'}
+                    )
                   </span>
                   <button
                     type="button"
@@ -504,7 +573,69 @@ export function AdminBackupTab({
                   : 'Probar Corte Mensual'}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => handleTestReminder('participants')}
+              disabled={Boolean(testingReminder) || !driveUrl.trim() || !reminderTeamEmails.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              <span>
+                {testingReminder === 'participants'
+                  ? 'Probando Familias...'
+                  : 'Probar Recordatorio 48h Familias'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTestReminder('planta')}
+              disabled={Boolean(testingReminder) || !driveUrl.trim() || !reminderTeamEmails.trim()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-900 disabled:opacity-40 font-extrabold text-xs px-4 py-2.5 transition-colors"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>
+                {testingReminder === 'planta'
+                  ? 'Probando Planta Física...'
+                  : 'Probar Aviso Planta Física'}
+              </span>
+            </button>
           </div>
+
+          <label className="flex items-start gap-3 rounded-2xl bg-sky-50/50 border border-sky-200/80 p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoRemindRegistered48h}
+              onChange={(e) => setAutoRemindRegistered48h(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+            />
+            <div>
+              <div className="text-xs sm:text-sm font-extrabold text-slate-800">
+                Recordatorio automático 48 h antes a familias y alumnos inscritos
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Envía automáticamente fecha, horario, lugar y folio de pase a quienes se
+                inscribieron a un evento próximo (requiere disparador diario en Apps Script).
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-3 rounded-2xl bg-teal-50/50 border border-teal-200/80 p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoRemindPlantaFisica}
+              onChange={(e) => setAutoRemindPlantaFisica(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+            />
+            <div>
+              <div className="text-xs sm:text-sm font-extrabold text-slate-800">
+                Aviso recordatorio automático a Planta Física (1 a 5 días antes del evento)
+              </div>
+              <p className="text-[11px] text-slate-600">
+                Envía la lista exacta de mobiliario y equipo de Cartas Descriptivas aprobadas a los
+                correos de Planta Física de cada plantel.
+              </p>
+            </div>
+          </label>
 
           <label className="flex items-start gap-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-3.5 cursor-pointer">
             <input

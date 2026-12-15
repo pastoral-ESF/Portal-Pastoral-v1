@@ -8,6 +8,18 @@ import {
   buildMeetingMinutesPrompt,
   normalizeMeetingAiResult,
 } from './meetingAiHelpers';
+import {
+  buildCalendarAiQueryPrompt,
+  normalizeCalendarAiQueryResult,
+  buildCalendarAiPlanPrompt,
+  normalizeCalendarAiPlanResult,
+  buildCalendarAiExtractPrompt,
+  normalizeCalendarAiExtractResult,
+} from '../utils/calendarAiHelpers';
+import {
+  buildEvaluationSummaryPrompt,
+  normalizeEvaluationSummaryResult,
+} from '../utils/evaluationAiHelpers';
 
 const VALID_MJS_GAME_MOMENTS = [
   'Bienvenida / Rompehielos',
@@ -588,4 +600,304 @@ export const automationService = {
       ...normalized,
     };
   },
+
+  async runCalendarAiQuery(portalSettings, params = {}) {
+    const prompt = buildCalendarAiQueryPrompt(params);
+    const result = await callAppsScript(portalSettings, 'runAiJsonPrompt', {
+      task: 'calendarQuery',
+      prompt,
+    });
+    return {
+      model: result.model || 'gemini',
+      data: normalizeCalendarAiQueryResult(result.result || result.data || result.text),
+    };
+  },
+
+  async runCalendarAiPlan(portalSettings, params = {}) {
+    const prompt = buildCalendarAiPlanPrompt(params);
+    const result = await callAppsScript(portalSettings, 'runAiJsonPrompt', {
+      task: 'calendarPlan',
+      prompt,
+    });
+    return {
+      model: result.model || 'gemini',
+      data: normalizeCalendarAiPlanResult(result.result || result.data || result.text),
+    };
+  },
+
+  async runCalendarAiExtract(portalSettings, params = {}) {
+    const prompt = buildCalendarAiExtractPrompt(params);
+    const result = await callAppsScript(portalSettings, 'runAiJsonPrompt', {
+      task: 'calendarExtract',
+      prompt,
+    });
+    return {
+      model: result.model || 'gemini',
+      events: normalizeCalendarAiExtractResult(result.result || result.data || result.text),
+    };
+  },
+
+  async generateEvaluationSummary(portalSettings, params = {}) {
+    const prompt = buildEvaluationSummaryPrompt(params);
+    const result = await callAppsScript(portalSettings, 'runAiJsonPrompt', {
+      task: 'evaluationSummary',
+      prompt,
+    });
+    return {
+      model: result.model || 'gemini',
+      summary: normalizeEvaluationSummaryResult(result.result || result.data || result.text),
+    };
+  },
+
+  async testParticipantReminders(portalSettings, overrideRecipients = '') {
+    return callAppsScript(portalSettings, 'testParticipantReminders', { overrideRecipients });
+  },
+
+  async testPlantaFisicaReminders(portalSettings, overrideRecipients = '') {
+    return callAppsScript(portalSettings, 'testPlantaFisicaReminders', { overrideRecipients });
+  },
+
+  getCalendarFeedUrls(portalSettings, plantel = '') {
+    const baseUrl = String(portalSettings?.googleAutomationUrl || '').trim();
+    const feedToken = String(portalSettings?.calendarFeedToken || '').trim();
+    const pParam =
+      plantel && plantel !== 'Todos' ? '&plantel=' + encodeURIComponent(plantel) : '';
+    const publicHttps = baseUrl ? `${baseUrl}?action=ics&scope=public${pParam}` : '';
+    const teamHttps =
+      baseUrl && feedToken
+        ? `${baseUrl}?action=ics&scope=team&token=${encodeURIComponent(feedToken)}${pParam}`
+        : '';
+    return {
+      publicHttps,
+      publicWebcal: publicHttps.replace(/^https?:\/\//i, 'webcal://'),
+      teamHttps,
+      teamWebcal: teamHttps.replace(/^https?:\/\//i, 'webcal://'),
+    };
+  },
 };
+
+export const APPS_SCRIPT_CALENDAR_EVAL_ICS_SNIPPET = `// ============================================================================
+// MÓDULO AVANZADO: IA (Calendario + Evaluaciones) + Recordatorios 48h Familias
+//                  + Aviso Planta Física + Feed .ics Sincronizable
+// ============================================================================
+// 1. Pega tu token privado del feed en Propiedades del Script o aquí:
+//    const ICS_FEED_TOKEN = '<EL MISMO TOKEN DE ADMINISTRACIÓN>';
+// 2. En doPost(e), agrega:
+//    if (action === 'runAiJsonPrompt') return jsonResponse(handleRunAiJsonPrompt_(data));
+//    if (action === 'testParticipantReminders') return jsonResponse(runParticipantUpcomingReminders_(data.overrideRecipients || '', true));
+//    if (action === 'testPlantaFisicaReminders') return jsonResponse(runPlantaFisicaReminders_(data.overrideRecipients || '', true));
+// 3. En instalarDisparadoresAutomaticos(), agrega estos 2 disparadores diarios:
+//    ScriptApp.newTrigger('sendParticipantUpcomingReminders').timeBased().everyDays(1).atHour(9).create();
+//    ScriptApp.newTrigger('sendPlantaFisicaReminders').timeBased().everyDays(1).atHour(9).create();
+// 4. Reemplaza tu doGet(e) actual por el doGet(e) de abajo y vuelve a Implementar -> Nueva versión.
+
+function handleRunAiJsonPrompt_(data) {
+  var props = PropertiesService.getScriptProperties();
+  var apiKey = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) {
+    return { ok: false, error: 'Falta GEMINI_API_KEY en Propiedades del Script.' };
+  }
+  var prompt = String((data && data.prompt) || '').trim();
+  if (!prompt) return { ok: false, error: 'Falta el prompt.' };
+
+  var models = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+  var discovered = false;
+  var lastError = 'No se pudo conectar con Gemini.';
+
+  for (var i = 0; i < models.length; i++) {
+    var model = models[i];
+    var endpoint =
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      encodeURIComponent(model) +
+      ':generateContent';
+    var res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
+      payload: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.45, responseMimeType: 'application/json' },
+      }),
+      muteHttpExceptions: true,
+    });
+    var code = res.getResponseCode();
+    var bodyText = res.getContentText();
+    if (code >= 200 && code < 300) {
+      var json = JSON.parse(bodyText);
+      var raw =
+        (json && json.candidates && json.candidates[0] && json.candidates[0].content &&
+          json.candidates[0].content.parts && json.candidates[0].content.parts[0] &&
+          json.candidates[0].content.parts[0].text) || '{}';
+      var clean = String(raw).replace(/^\\s*\`\`\`json\\s*/i, '').replace(/\\s*\`\`\`\\s*$/i, '').trim();
+      return { ok: true, model: model, result: JSON.parse(clean) };
+    }
+    lastError = 'Gemini HTTP ' + code + ': ' + bodyText.slice(0, 220);
+    if (code === 404 && !discovered && i === models.length - 1) {
+      discovered = true;
+      var extra = discoverGeminiFlashModels_(apiKey);
+      for (var j = 0; j < extra.length; j++) {
+        if (models.indexOf(extra[j]) === -1) models.push(extra[j]);
+      }
+    } else if (code !== 404) {
+      break;
+    }
+  }
+  return { ok: false, error: lastError };
+}
+
+function sendParticipantUpcomingReminders() {
+  Logger.log(JSON.stringify(runParticipantUpcomingReminders_('', false)));
+}
+
+function sendPlantaFisicaReminders() {
+  Logger.log(JSON.stringify(runPlantaFisicaReminders_('', false)));
+}
+
+function runParticipantUpcomingReminders_(overrideTestEmail, forceIfEmpty) {
+  var state = fetchPortalStateFromFirestore_();
+  var settings = state.portalSettings || {};
+  if (!overrideTestEmail && settings.autoRemindRegistered48h === false) {
+    return { ok: true, skipped: true, message: 'Recordatorio a familias desactivado.' };
+  }
+  var tomorrow = formatIsoDate_(addDays_(new Date(), 1));
+  var dayAfter = formatIsoDate_(addDays_(new Date(), 2));
+  var events = buildUnifiedEventsFromState_(state).filter(function (ev) {
+    return ev.date === tomorrow || ev.date === dayAfter;
+  });
+  if (events.length === 0) {
+    if (forceIfEmpty && overrideTestEmail) {
+      MailApp.sendEmail({
+        to: overrideTestEmail,
+        subject: 'Prueba Recordatorio 48h a Familias (Sin eventos próximos)',
+        htmlBody: '<p>No hay actividades registradas para mañana ni pasado mañana.</p>',
+        name: 'Portal Pastoral ESFER Salesianos',
+      });
+      return { ok: true, message: 'Prueba enviada a ' + overrideTestEmail + ' (sin eventos próximos).' };
+    }
+    return { ok: true, skipped: true, message: 'Sin eventos próximos en 48 h.' };
+  }
+
+  var eventIds = {};
+  events.forEach(function (e) { eventIds[e.id] = e; });
+  var regs = fetchFirestoreCollection_('registrations');
+  var sent = 0;
+  var testRecipients = parseEmailList_(overrideTestEmail || '');
+
+  regs.forEach(function (r) {
+    var ev = eventIds[r.eventId];
+    if (!ev) return;
+    var toEmail = testRecipients.length > 0 ? testRecipients[0] : String(r.email || '').trim();
+    if (!toEmail || toEmail.indexOf('@') < 1) return;
+    if (testRecipients.length > 0 && sent >= 1) return;
+    MailApp.sendEmail({
+      to: toEmail,
+      subject: '⏰ Recordatorio · ' + ev.title + ' (' + ev.date + ') — Pastoral ESFER',
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:18px;background:#f8fafc;">' +
+        '<div style="background:#1A235A;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0;">' +
+        '<div style="font-size:11px;color:#fde047;font-weight:700;">RECORDATORIO 48 HORAS ANTES</div>' +
+        '<h2 style="margin:4px 0 0;font-size:18px;">' + esc_(ev.title) + '</h2></div>' +
+        '<div style="background:#fff;padding:18px 20px;border:1px solid #e2e8f0;border-radius:0 0 12px 12px;font-size:13px;color:#1e293b;">' +
+        '<p>Hola <strong>' + esc_(r.fullName || 'familia') + '</strong>, te recordamos los detalles de tu actividad:</p>' +
+        '<ul><li><strong>Fecha:</strong> ' + esc_(ev.date) + '</li>' +
+        (ev.startTime ? '<li><strong>Horario:</strong> ' + esc_(ev.startTime) + (ev.endTime ? ' - ' + esc_(ev.endTime) : '') + '</li>' : '') +
+        (ev.location ? '<li><strong>Lugar:</strong> ' + esc_(ev.location) + '</li>' : '') +
+        (r.passCode ? '<li><strong>Folio de pase:</strong> ' + esc_(r.passCode) + '</li>' : '') + '</ul>' +
+        '<p><a href="' + PORTAL_PUBLIC_URL + '/#/mis-pases">Consultar mis pases en línea</a></p>' +
+        '</div></div>',
+      name: 'Departamento de Pastoral · ESFER Salesianos',
+    });
+    sent++;
+  });
+  return { ok: true, message: 'Recordatorio 48h enviado a ' + sent + ' participante(s).' };
+}
+
+function runPlantaFisicaReminders_(overrideRecipients, forceIfEmpty) {
+  var state = fetchPortalStateFromFirestore_();
+  var settings = state.portalSettings || {};
+  if (!overrideRecipients && settings.autoRemindPlantaFisica === false) {
+    return { ok: true, skipped: true, message: 'Aviso automático a Planta Física desactivado.' };
+  }
+  var minDate = formatIsoDate_(addDays_(new Date(), 1));
+  var maxDate = formatIsoDate_(addDays_(new Date(), 5));
+  var cartas = (state.cartasDescriptivas || []).filter(function (c) {
+    return c.status === 'Aprobado' && c.date >= minDate && c.date <= maxDate &&
+      c.plantaFisica && c.plantaFisica.enabled !== false &&
+      Array.isArray(c.plantaFisica.items) && c.plantaFisica.items.some(function (i) {
+        return i.quantity && String(i.quantity).toUpperCase() !== 'NO';
+      });
+  });
+  if (cartas.length === 0) {
+    return { ok: true, skipped: true, message: 'No hay cartas aprobadas con Planta Física en los próximos 5 días.' };
+  }
+  var sent = 0;
+  var overrideList = parseEmailList_(overrideRecipients || '');
+  var pfMap = settings.plantaFisicaEmails || {};
+  cartas.forEach(function (c) {
+    var recipients = overrideList.length > 0 ? overrideList : parseEmailList_(pfMap[c.plantel] || pfMap.General || '');
+    if (recipients.length === 0) return;
+    var rows = c.plantaFisica.items.filter(function (i) {
+      return i.quantity && String(i.quantity).toUpperCase() !== 'NO';
+    }).map(function (i) {
+      return '<li><strong>' + esc_(i.material) + ':</strong> ' + esc_(i.quantity) + '</li>';
+    }).join('');
+    MailApp.sendEmail({
+      to: recipients.join(','),
+      subject: '🔧 Solicitud Planta Física (' + c.date + ') · ' + c.name + ' [' + (c.plantel || 'General') + ']',
+      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:13px;"><h3>Recordatorio de requerimientos de Planta Física</h3>' +
+        '<p><strong>Actividad:</strong> ' + esc_(c.name) + '<br/><strong>Fecha:</strong> ' + esc_(c.date) + ' · ' + esc_(c.startTime || '') + '<br/><strong>Lugar:</strong> ' + esc_(c.location || '') + '</p>' +
+        '<ul>' + rows + '</ul></div>',
+      name: 'Portal Pastoral ESFER Salesianos',
+    });
+    sent++;
+  });
+  return { ok: true, message: 'Aviso de Planta Física enviado para ' + sent + ' actividad(es).' };
+}
+
+function doGet(e) {
+  var params = (e && e.parameter) || {};
+  if (params.action === 'ics') {
+    var scope = String(params.scope || 'public');
+    var props = PropertiesService.getScriptProperties();
+    var expectedToken = String(props.getProperty('ICS_FEED_TOKEN') || '').trim();
+    var includePrivate = scope === 'team' && expectedToken && String(params.token || '') === expectedToken;
+    if (scope === 'team' && !includePrivate) {
+      return ContentService.createTextOutput('Token de calendario inválido.').setMimeType(ContentService.MimeType.TEXT);
+    }
+    var state = fetchPortalStateFromFirestore_();
+    var events = buildUnifiedEventsFromState_(state).filter(function (ev) {
+      if (!ev || !ev.date) return false;
+      if (!includePrivate && ev.visibility !== 'publico') return false;
+      if (params.plantel && ev.plantel !== params.plantel) return false;
+      return true;
+    });
+    var lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//ESFER Salesianos//Portal Pastoral Sync//ES',
+      'X-WR-CALNAME:' + (includePrivate ? 'Pastoral ESFER (Equipo)' : 'Pastoral ESFER Chihuahua'),
+      'X-WR-TIMEZONE:' + TIMEZONE,
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+    ];
+    events.forEach(function (ev) {
+      var st = String(ev.startTime || '09:00').replace(':', '');
+      var et = String(ev.endTime || '11:00').replace(':', '');
+      var dStr = String(ev.date || '').replace(/-/g, '');
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + String(ev.id || dStr) + '@portal-pastoral-esfer');
+      lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + (st + '00').slice(0, 6));
+      lines.push('DTEND;TZID=' + TIMEZONE + ':' + dStr + 'T' + (et + '00').slice(0, 6));
+      lines.push('SUMMARY:' + String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')');
+      if (ev.location) lines.push('LOCATION:' + String(ev.location).replace(/[,;\\n]/g, ' '));
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    return ContentService.createTextOutput(lines.join('\\r\\n')).setMimeType(ContentService.MimeType.ICAL);
+  }
+  return jsonResponse({
+    ok: true,
+    service: 'Portal Pastoral ESFER Salesianos · Automatización Drive + Recordatorios + Feed ICS',
+    status: 'activo',
+  });
+}`;

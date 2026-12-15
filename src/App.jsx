@@ -186,6 +186,9 @@ export default function App() {
       ...(privateAutomation?.googlePublicMailerSecret
         ? { googlePublicMailerSecret: privateAutomation.googlePublicMailerSecret }
         : {}),
+      ...(privateAutomation?.calendarFeedToken
+        ? { calendarFeedToken: privateAutomation.calendarFeedToken }
+        : {}),
     };
   }, [db.portalSettings, currentUser, privateAutomation]);
 
@@ -611,11 +614,16 @@ export default function App() {
   };
 
   const handleSavePortalSettings = (settings) => {
-    const { googleAutomationSecret, ...publicSafeSettings } = settings || {};
+    const {
+      googleAutomationSecret,
+      calendarFeedToken,
+      ...publicSafeSettings
+    } = settings || {};
 
     if (
       isFullAdmin &&
       (typeof googleAutomationSecret === 'string' ||
+        typeof calendarFeedToken === 'string' ||
         typeof publicSafeSettings.googleAutomationUrl === 'string' ||
         typeof publicSafeSettings.googlePublicMailerSecret === 'string')
     ) {
@@ -633,6 +641,8 @@ export default function App() {
             privateAutomation?.googlePublicMailerSecret ??
             db.portalSettings?.googlePublicMailerSecret ??
             '',
+          calendarFeedToken:
+            calendarFeedToken ?? privateAutomation?.calendarFeedToken ?? '',
         })
         .then((savedPrivate) => setPrivateAutomation(savedPrivate))
         .catch(() => {});

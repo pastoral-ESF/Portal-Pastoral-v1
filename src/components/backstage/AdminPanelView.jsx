@@ -64,6 +64,9 @@ export function AdminPanelView({
   const [publicMailerSecret, setPublicMailerSecret] = useState(
     () => portalSettings?.googlePublicMailerSecret || ''
   );
+  const [calendarFeedToken, setCalendarFeedToken] = useState(
+    () => portalSettings?.calendarFeedToken || ''
+  );
   const [autoBackupOnApprove, setAutoBackupOnApprove] = useState(
     () => portalSettings?.autoBackupCartaOnApprove !== false
   );
@@ -72,6 +75,12 @@ export function AdminPanelView({
   );
   const [autoEmailRegConfirm, setAutoEmailRegConfirm] = useState(
     () => portalSettings?.autoEmailRegistrationConfirm !== false
+  );
+  const [autoRemindRegistered48h, setAutoRemindRegistered48h] = useState(
+    () => portalSettings?.autoRemindRegistered48h !== false
+  );
+  const [autoRemindPlantaFisica, setAutoRemindPlantaFisica] = useState(
+    () => portalSettings?.autoRemindPlantaFisica !== false
   );
   const [reminderTeamEmails, setReminderTeamEmails] = useState(
     () => portalSettings?.reminderTeamEmails || ''
@@ -95,6 +104,7 @@ export function AdminPanelView({
   const [showUrl, setShowUrl] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const [showPublicSecret, setShowPublicSecret] = useState(false);
+  const [showFeedToken, setShowFeedToken] = useState(false);
   const [testingDrive, setTestingDrive] = useState(false);
   const [backingUpDrive, setBackingUpDrive] = useState(false);
   const [testingReminder, setTestingReminder] = useState(''); // '' | 'weekly' | 'upcoming'
@@ -110,6 +120,9 @@ export function AdminPanelView({
     if (portalSettings?.googlePublicMailerSecret) {
       setPublicMailerSecret(portalSettings.googlePublicMailerSecret);
     }
+    if (portalSettings?.calendarFeedToken) {
+      setCalendarFeedToken(portalSettings.calendarFeedToken);
+    }
     if (typeof portalSettings?.autoBackupCartaOnApprove === 'boolean') {
       setAutoBackupOnApprove(portalSettings.autoBackupCartaOnApprove);
     }
@@ -118,6 +131,12 @@ export function AdminPanelView({
     }
     if (typeof portalSettings?.autoEmailRegistrationConfirm === 'boolean') {
       setAutoEmailRegConfirm(portalSettings.autoEmailRegistrationConfirm);
+    }
+    if (typeof portalSettings?.autoRemindRegistered48h === 'boolean') {
+      setAutoRemindRegistered48h(portalSettings.autoRemindRegistered48h);
+    }
+    if (typeof portalSettings?.autoRemindPlantaFisica === 'boolean') {
+      setAutoRemindPlantaFisica(portalSettings.autoRemindPlantaFisica);
     }
     if (typeof portalSettings?.reminderTeamEmails === 'string') {
       setReminderTeamEmails(portalSettings.reminderTeamEmails);
@@ -165,9 +184,12 @@ export function AdminPanelView({
     googleAutomationUrl: driveUrl.trim(),
     googleAutomationSecret: driveSecret.trim(),
     googlePublicMailerSecret: publicMailerSecret.trim(),
+    calendarFeedToken: calendarFeedToken.trim(),
     autoBackupCartaOnApprove: autoBackupOnApprove,
     autoEmailCartaOnApprove: autoEmailOnApprove,
     autoEmailRegistrationConfirm: autoEmailRegConfirm,
+    autoRemindRegistered48h,
+    autoRemindPlantaFisica,
     reminderTeamEmails: reminderTeamEmails.trim(),
     plantelDirectory,
     plantelNotificationEmails: compilePlantelEmailsFromDirectory(plantelDirectory),
@@ -180,6 +202,13 @@ export function AdminPanelView({
       setPublicMailerSecret(next);
       setShowPublicSecret(true);
       onToast?.('Clave pública limitada generada. Guarda configuración y pégala en Code.gs.', 'info');
+      return;
+    }
+    if (kind === 'feed') {
+      const token = generateStrongSecret(32);
+      setCalendarFeedToken(token);
+      setShowFeedToken(true);
+      onToast?.('Token privado de Feed .ics generado. Guarda configuración y pégalo en ICS_FEED_TOKEN.', 'info');
       return;
     }
     setDriveSecret(next);
@@ -200,6 +229,10 @@ export function AdminPanelView({
           ? await automationService.testWeeklyDigest(cfg, cfg.reminderTeamEmails)
           : kind === 'monthly'
           ? await automationService.testMonthlySummary(cfg, cfg.reminderTeamEmails)
+          : kind === 'participants'
+          ? await automationService.testParticipantReminders(cfg, cfg.reminderTeamEmails)
+          : kind === 'planta'
+          ? await automationService.testPlantaFisicaReminders(cfg, cfg.reminderTeamEmails)
           : await automationService.testUpcomingReminders(cfg, cfg.reminderTeamEmails);
       setDriveStatus({
         ok: true,
@@ -566,10 +599,14 @@ export function AdminPanelView({
           setDriveSecret={setDriveSecret}
           publicMailerSecret={publicMailerSecret}
           setPublicMailerSecret={setPublicMailerSecret}
+          calendarFeedToken={calendarFeedToken}
+          setCalendarFeedToken={setCalendarFeedToken}
           showSecret={showSecret}
           setShowSecret={setShowSecret}
           showPublicSecret={showPublicSecret}
           setShowPublicSecret={setShowPublicSecret}
+          showFeedToken={showFeedToken}
+          setShowFeedToken={setShowFeedToken}
           onGenerateStrongSecret={handleGenerateStrongSecret}
           autoBackupOnApprove={autoBackupOnApprove}
           setAutoBackupOnApprove={setAutoBackupOnApprove}
@@ -577,6 +614,10 @@ export function AdminPanelView({
           setAutoEmailOnApprove={setAutoEmailOnApprove}
           autoEmailRegConfirm={autoEmailRegConfirm}
           setAutoEmailRegConfirm={setAutoEmailRegConfirm}
+          autoRemindRegistered48h={autoRemindRegistered48h}
+          setAutoRemindRegistered48h={setAutoRemindRegistered48h}
+          autoRemindPlantaFisica={autoRemindPlantaFisica}
+          setAutoRemindPlantaFisica={setAutoRemindPlantaFisica}
           reminderTeamEmails={reminderTeamEmails}
           setReminderTeamEmails={setReminderTeamEmails}
           plantelDirectory={plantelDirectory}

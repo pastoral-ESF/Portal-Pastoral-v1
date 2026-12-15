@@ -316,16 +316,11 @@ export function MeetingsMinutesView({
     }));
   };
 
-  const handleSendAgreementToTasks = (idx) => {
-    if (!onAddTask || !editingMinute) return;
-    const agr = editingMinute.agreements?.[idx];
-    if (!agr?.title?.trim()) {
-      onToast?.('Escribe el acuerdo antes de enviarlo a Pendientes.', 'error');
-      return;
-    }
-
+  const buildTaskPayloadFromAgreement = (minuteObj, agr) => {
     const plantel = ['Glandorff', 'Kennedy', 'Cordilleras', 'General'].includes(agr.plantel)
       ? agr.plantel
+      : ['Glandorff', 'Kennedy', 'Cordilleras', 'General'].includes(minuteObj.plantel)
+      ? minuteObj.plantel
       : 'General';
 
     const matchedUser = teamMembers.find(
@@ -335,15 +330,17 @@ export function MeetingsMinutesView({
         u.name.toLowerCase().includes(agr.responsible.trim().toLowerCase().split(' ')[0])
     );
 
-    onAddTask({
+    return {
       title: agr.title.trim(),
-      notes: `Acuerdo de reunión: ${editingMinute.title || 'Reunión Pastoral'} (${
-        editingMinute.date || ''
+      notes: `Acuerdo de reunión: ${minuteObj.title || 'Reunión Pastoral'} (${
+        minuteObj.date || ''
       })`,
       scope: plantel === 'General' ? 'general' : 'plantel',
       plantel,
       priority: 'Media',
       dueDate: agr.dueDate || '',
+      sourceMinuteId: minuteObj.id || '',
+      sourceAgreementId: agr.id || '',
       assignees: matchedUser
         ? [
             {
@@ -360,9 +357,81 @@ export function MeetingsMinutesView({
       ownerUid: currentUser?.uid || 'local-user',
       ownerEmail: currentUser?.email || '',
       ownerName: currentUser?.name || 'Equipo Pastoral',
-    });
+    };
+  };
 
+  const findLinkedTask = (minuteObj, agr) => {
+    if (!agr?.title) return null;
+    const titleLower = agr.title.trim().toLowerCase();
+    return (tasks || []).find(
+      (t) =>
+        (agr.id && t.sourceAgreementId && t.sourceAgreementId === agr.id) ||
+        (String(t.title || '').trim().toLowerCase() === titleLower &&
+          (!minuteObj?.title || String(t.notes || '').includes(minuteObj.title)))
+    );
+  };
+
+  const handleSendAgreementToTasks = (idx) => {
+    if (!onAddTask || !editingMinute) return;
+    const agr = editingMinute.agreements?.[idx];
+    if (!agr?.title?.trim()) {
+      onToast?.('Escribe el acuerdo antes de enviarlo a Pendientes.', 'error');
+      return;
+    }
+    if (agr.sentToTasks || findLinkedTask(editingMinute, agr)) {
+      updateAgreement(idx, 'sentToTasks', true);
+      onToast?.('Este acuerdo ya está en Pendientes.', 'info');
+      return;
+    }
+
+    onAddTask(buildTaskPayloadFromAgreement(editingMinute, agr));
     updateAgreement(idx, 'sentToTasks', true);
+  };
+
+  const handleSendAllAgreementsToTasks = () => {
+    if (!onAddTask || !editingMinute) return;
+    const list = editingMinute.agreements || [];
+    let count = 0;
+    const updatedAgreements = list.map((agr) => {
+      if (!agr?.title?.trim()) return agr;
+      if (agr.sentToTasks || findLinkedTask(editingMinute, agr)) {
+        return { ...agr, sentToTasks: true };
+      }
+      onAddTask(buildTaskPayloadFromAgreement(editingMinute, agr));
+      count += 1;
+      return { ...agr, sentToTasks: true };
+    });
+    setEditingMinute((prev) => ({ ...prev, agreements: updatedAgreements }));
+    if (count > 0) {
+      onToast?.(`${count} acuerdo(s) convertidos en tareas reales en Pendientes`, 'success');
+    } else {
+      onToast?.('Todos los acuerdos ya estaban enviados a Pendientes.', 'info');
+    }
+  };
+
+  const handleSendMinuteCardAgreementsToTasks = async (minuteObj) => {
+    if (!onAddTask || !minuteObj) return;
+    const list = Array.isArray(minuteObj.agreements) ? minuteObj.agreements : [];
+    let count = 0;
+    const nextAgreements = list.map((agr) => {
+      if (!agr?.title?.trim()) return agr;
+      if (agr.sentToTasks || findLinkedTask(minuteObj, agr)) {
+        return { ...agr, sentToTasks: true };
+      }
+      onAddTask(buildTaskPayloadFromAgreement(minuteObj, agr));
+      count += 1;
+      return { ...agr, sentToTasks: true };
+    });
+    if (count > 0) {
+      try {
+        await minutesService.saveMinute({ ...minuteObj, agreements: nextAgreements });
+      } catch {
+        // non-blocking
+      }
+      onToast?.(`${count} acuerdo(s) enviados a Pendientes`, 'success');
+    } else {
+      onToast?.('Todos los acuerdos de esta minuta ya están en Pendientes.', 'info');
+    }
   };
 
   const applyAiMinuteResult = (res) => {
@@ -732,6 +801,12 @@ export function MeetingsMinutesView({
             const pBadge = PLANTEL_BADGE_STYLES[m.plantel] || PLANTEL_BADGE_STYLES.General;
             const agreementsCount = Array.isArray(m.agreements) ? m.agreements.length : 0;
             const agendaCount = Array.isArray(m.agendaPoints) ? m.agendaPoints.length : 0;
+            const unsentCardCount = (m.agreements || []).filter(
+              (agr) => agr?.title?.trim() && !agr.sentToTasks && !findLinkedTask(m, agr)
+            ).length;
+            const doneCardCount = (m.agreements || []).filter(
+              (agr) => findLinkedTask(m, agr)?.done
+            ).length;
 
             return (
               <article
@@ -781,6 +856,7 @@ export function MeetingsMinutesView({
                     </span>
                     <span className="rounded-lg bg-indigo-50 text-indigo-800 px-2.5 py-1">
                       {agreementsCount} acuerdo(s)
+                      {doneCardCount > 0 ? ` · ${doneCardCount} completado(s)` : ''}
                     </span>
                     {m.attendees?.length > 0 && (
                       <span className="rounded-lg bg-slate-100 px-2.5 py-1 truncate max-w-[200px]">
@@ -816,6 +892,17 @@ export function MeetingsMinutesView({
                       <Printer className="h-3.5 w-3.5" />
                       <span>Minuta PDF</span>
                     </button>
+                    {onAddTask && unsentCardCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendMinuteCardAgreementsToTasks(m)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 px-3 py-1.5 text-xs font-extrabold"
+                        title="Convertir los acuerdos pendientes de esta minuta en tareas reales"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>A Pendientes ({unsentCardCount})</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -1407,14 +1494,43 @@ export function MeetingsMinutesView({
                       <ListChecks className="h-4 w-4 text-emerald-600" />
                       <span>Acuerdos y Compromisos ({(editingMinute.agreements || []).length})</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={addAgreement}
-                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Agregar acuerdo</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onAddTask &&
+                        (editingMinute.agreements || []).some(
+                          (agr) =>
+                            agr?.title?.trim() &&
+                            !agr.sentToTasks &&
+                            !findLinkedTask(editingMinute, agr)
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={handleSendAllAgreementsToTasks}
+                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-extrabold shadow-sm"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>
+                              Enviar todos a Pendientes (
+                              {
+                                (editingMinute.agreements || []).filter(
+                                  (agr) =>
+                                    agr?.title?.trim() &&
+                                    !agr.sentToTasks &&
+                                    !findLinkedTask(editingMinute, agr)
+                                ).length
+                              }
+                              )
+                            </span>
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        onClick={addAgreement}
+                        className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Agregar acuerdo</span>
+                      </button>
+                    </div>
                   </div>
 
                   {(editingMinute.agreements || []).length === 0 ? (
@@ -1457,31 +1573,42 @@ export function MeetingsMinutesView({
                             />
                           </div>
                           <div className="sm:col-span-3 flex items-center justify-end gap-1.5">
-                            {onAddTask && (
-                              <button
-                                type="button"
-                                disabled={Boolean(agr.sentToTasks)}
-                                onClick={() => handleSendAgreementToTasks(idx)}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold ${
-                                  agr.sentToTasks
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800'
-                                }`}
-                                title="Crear tarea en Pendientes"
-                              >
-                                {agr.sentToTasks ? (
-                                  <>
-                                    <Check className="h-3 w-3" />
-                                    <span>En Pendientes</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Send className="h-3 w-3" />
-                                    <span>A Pendientes</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
+                            {onAddTask && (() => {
+                              const linked = findLinkedTask(editingMinute, agr);
+                              const alreadySent = Boolean(agr.sentToTasks || linked);
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={alreadySent}
+                                  onClick={() => handleSendAgreementToTasks(idx)}
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold ${
+                                    linked?.done
+                                      ? 'bg-emerald-600 text-white'
+                                      : alreadySent
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800'
+                                  }`}
+                                  title="Crear tarea real en Pendientes"
+                                >
+                                  {linked?.done ? (
+                                    <>
+                                      <Check className="h-3 w-3" />
+                                      <span>Completado</span>
+                                    </>
+                                  ) : alreadySent ? (
+                                    <>
+                                      <Check className="h-3 w-3" />
+                                      <span>En Pendientes</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Send className="h-3 w-3" />
+                                      <span>A Pendientes</span>
+                                    </>
+                                  )}
+                                </button>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={() => removeAgreement(idx)}

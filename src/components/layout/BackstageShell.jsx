@@ -206,7 +206,11 @@ export function BackstageShell({
     biometricLockService.isEnrolledForUser(currentUser?.uid)
   );
   const [biometricModalOpen, setBiometricModalOpen] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [sessionMenuPos, setSessionMenuPos] = useState({ bottom: 16, left: 76 });
   const searchInputRef = useRef(null);
+  const sessionMenuBtnRef = useRef(null);
+  const sessionPopoverRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -254,6 +258,32 @@ export function BackstageShell({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!collapsed) setSessionMenuOpen(false);
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (!sessionMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (
+        sessionPopoverRef.current?.contains(e.target) ||
+        sessionMenuBtnRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setSessionMenuOpen(false);
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setSessionMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [sessionMenuOpen]);
 
   const normalizedQuery = searchQuery
     .trim()
@@ -600,68 +630,42 @@ export function BackstageShell({
               </div>
             )}
 
-            {/* Usuario activo + Visor Público + Avisos Push + Cerrar sesión */}
+            {/* Usuario activo: en modo compacto solo muestra el círculo de sesión y despliega menú al tocar */}
             {isCompact ? (
-              <div className="flex flex-col items-center gap-2">
-                <div
-                  title={`${currentUser?.name || 'Equipo'} · ${roleLabel}`}
-                  className="relative h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shadow-md"
-                >
-                  {initials}
-                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
-                </div>
+              <div className="flex flex-col items-center">
                 <button
+                  ref={sessionMenuBtnRef}
                   type="button"
-                  onClick={onExitToPublic}
+                  onClick={() => {
+                    setHoveredCompactTab(null);
+                    const rect = sessionMenuBtnRef.current?.getBoundingClientRect();
+                    if (rect) {
+                      setSessionMenuPos({
+                        bottom: Math.max(12, window.innerHeight - rect.bottom),
+                        left: rect.right + 12,
+                      });
+                    }
+                    setSessionMenuOpen((prev) => !prev);
+                  }}
                   onMouseEnter={(e) => {
+                    if (sessionMenuOpen) return;
                     const rect = e.currentTarget.getBoundingClientRect();
                     setHoveredCompactTab({
-                      label: 'Abrir Visor Público',
+                      label: `${currentUser?.name || 'Sesión'} · Opciones`,
                       badge: 0,
                       top: rect.top + rect.height / 2,
                       left: rect.right + 12,
                     });
                   }}
                   onMouseLeave={() => setHoveredCompactTab(null)}
-                  aria-label="Abrir Visor Público"
-                  className="h-8 w-8 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 flex items-center justify-center text-pastoral-cyan transition-colors"
+                  aria-label="Opciones de sesión y cuenta"
+                  aria-expanded={sessionMenuOpen}
+                  className={`relative h-10 w-10 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shadow-md transition-transform hover:scale-105 ${
+                    sessionMenuOpen ? 'ring-2 ring-white ring-offset-2 ring-offset-[#141D4F]' : ''
+                  }`}
                 >
-                  <Eye className="h-3.5 w-3.5" />
-                </button>
-                {(biometricSupported || biometricEnrolled) && (
-                  <button
-                    type="button"
-                    onClick={() => setBiometricModalOpen(true)}
-                    onMouseEnter={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      setHoveredCompactTab({
-                        label: biometricEnrolled
-                          ? 'Biometría activa'
-                          : 'Activar Face ID / Huella',
-                        badge: 0,
-                        top: rect.top + rect.height / 2,
-                        left: rect.right + 12,
-                      });
-                    }}
-                    onMouseLeave={() => setHoveredCompactTab(null)}
-                    aria-label="Configurar acceso biométrico"
-                    className={`h-8 w-8 rounded-full border flex items-center justify-center transition-colors ${
-                      biometricEnrolled
-                        ? 'bg-emerald-500/25 hover:bg-emerald-500/35 border-emerald-300/40 text-emerald-100'
-                        : 'bg-white/15 hover:bg-white/25 border-white/15 text-pastoral-gold'
-                    }`}
-                  >
-                    <Fingerprint className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                <PushSubscribeButton currentUser={currentUser} onToast={onToast} compact />
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  title="Cerrar sesión"
-                  className="h-8 w-8 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 flex items-center justify-center text-rose-100 transition-colors"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
+                  {initials}
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#0D1333]" />
                 </button>
               </div>
             ) : (
@@ -781,6 +785,83 @@ export function BackstageShell({
               {hoveredCompactTab.badge}
             </span>
           )}
+        </div>
+      )}
+
+      {/* Menú desplegable flotante del círculo de sesión en barra compacta */}
+      {collapsed && sessionMenuOpen && (
+        <div
+          ref={sessionPopoverRef}
+          style={{ bottom: sessionMenuPos.bottom, left: sessionMenuPos.left }}
+          className="no-print hidden lg:flex fixed z-50 w-64 flex-col rounded-2xl bg-[#111944] text-white border border-white/15 shadow-2xl p-3 space-y-2"
+        >
+          <div className="flex items-center gap-2.5 pb-2 border-b border-white/10">
+            <div className="h-9 w-9 rounded-full bg-gradient-to-br from-pastoral-gold to-amber-500 text-pastoral-deep font-black text-xs flex items-center justify-center shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="text-xs font-extrabold text-white truncate">
+                {currentUser?.name || 'Pastoral ESFER'}
+              </div>
+              <div className="text-[10px] text-blue-200/80 truncate">
+                {currentUser?.plantel || 'General'} · {roleLabel}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSessionMenuOpen(false);
+              onExitToPublic?.();
+            }}
+            className="w-full flex items-center gap-2.5 rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold text-white transition-colors"
+          >
+            <Eye className="h-4 w-4 text-pastoral-cyan shrink-0" />
+            <span>Abrir Visor Público</span>
+          </button>
+
+          {(biometricSupported || biometricEnrolled) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSessionMenuOpen(false);
+                setBiometricModalOpen(true);
+              }}
+              className="w-full flex items-center justify-between gap-2 rounded-xl bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold text-white transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Fingerprint
+                  className={`h-4 w-4 shrink-0 ${
+                    biometricEnrolled ? 'text-emerald-300' : 'text-pastoral-gold'
+                  }`}
+                />
+                <span>{biometricEnrolled ? 'Biometría activa' : 'Face ID / Huella'}</span>
+              </span>
+              {biometricEnrolled && (
+                <span className="rounded-full bg-emerald-400/20 text-emerald-200 px-1.5 py-0.5 text-[9px] font-black">
+                  ON
+                </span>
+              )}
+            </button>
+          )}
+
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-2.5 py-1.5">
+            <PushSubscribeButton currentUser={currentUser} onToast={onToast} />
+            <InstallPwaButton variant="dark" />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSessionMenuOpen(false);
+              onLogout?.();
+            }}
+            className="w-full flex items-center gap-2.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/25 px-3 py-2 text-xs font-extrabold text-rose-100 transition-colors"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>Cerrar sesión</span>
+          </button>
         </div>
       )}
 

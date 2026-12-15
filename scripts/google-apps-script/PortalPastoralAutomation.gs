@@ -1,21 +1,24 @@
 /**
  * ============================================================================
- * PORTAL PASTORAL ESFER SALESIANOS · AUTOMATIZACIÓN GOOGLE APPS SCRIPT (v3)
+ * PORTAL PASTORAL ESFER SALESIANOS · AUTOMATIZACIÓN GOOGLE APPS SCRIPT (v4)
  * ============================================================================
  * Módulos incluidos en esta versión:
  *  1. Verificación de conexión ("ping")
- *  2. Respaldo automático en PDF de Cartas Descriptivas + Planta Física en Google Drive
- *     con maquetación fiel al formato oficial de impresión (logos, ESA, PEPSAL, firmas).
- *  3. Respaldo completo en JSON de la base de datos en Google Drive.
- *  4. Recordatorios programados automáticos por correo (leyendo en vivo Firestore):
- *     - Resumen Semanal (lunes ~7:30 a.m.)
- *     - Aviso 48 h antes de cada evento (diario ~8:00 a.m., solo si hay eventos)
- *     - Instalador automático de disparadores: ejecutar "instalarDisparadoresAutomaticos" 1 vez.
+ *  2. Respaldo automático en PDF de Cartas Descriptivas + Planta Física en Drive
+ *  3. Respaldo completo en JSON de la base de datos en Google Drive
+ *  4. Correos automáticos: Resumen Semanal, Recordatorio 48h Equipo,
+ *     Recordatorio 48h Familias Inscritas, Aviso Planta Física, Confirmación
+ *     de Inscripciones, Cartas Descriptivas y Reporte de Puntualidad (Nómina)
+ *  5. Asistente IA (Google Gemini) para: Sesiones MJS, Audio y Minutas de
+ *     Reuniones, Asistente del Calendario y Resumen Ejecutivo de Evaluaciones
+ *  6. Feed sincronizable .ics (Google Calendar / Apple Calendar) en doGet(e)
  * ============================================================================
  */
 
-// 1) Clave secreta compartida con el Portal Pastoral
-const SECRET_KEY = 'ESFER-Pastoral-2026';
+// 1) Claves secretas compartidas con el Portal Pastoral
+//    (En Administración -> Respaldos y Automatización puedes generarlas o copiarlas)
+const SECRET_KEY = 'PEGA_AQUI_TU_SECRET_KEY';
+const PUBLIC_MAILER_KEY = 'PEGA_AQUI_TU_PUBLIC_MAILER_KEY';
 
 // 2) Carpeta raíz en Google Drive
 const ROOT_FOLDER_NAME = 'Respaldos Portal Pastoral ESFER';
@@ -35,14 +38,20 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const data = JSON.parse(raw);
 
-    if (!data || data.secret !== SECRET_KEY) {
+    const action = String((data && data.action) || '').trim();
+    const incomingSecret = String((data && data.secret) || '').trim();
+    const isAdminSecret = Boolean(SECRET_KEY) && incomingSecret === SECRET_KEY;
+    const isPublicMailerSecret =
+      Boolean(PUBLIC_MAILER_KEY) &&
+      incomingSecret === PUBLIC_MAILER_KEY &&
+      action === 'sendRegistrationConfirmation';
+
+    if (!data || (!isAdminSecret && !isPublicMailerSecret)) {
       return jsonResponse({
         ok: false,
-        error: 'Clave secreta inválida. Verifica que coincida con la del Portal Pastoral.',
+        error: 'Clave secreta inválida o acción no autorizada.',
       });
     }
-
-    const action = String(data.action || '').trim();
 
     if (action === 'ping') {
       const root = getOrCreateFolder_(DriveApp.getRootFolder(), ROOT_FOLDER_NAME);
@@ -100,6 +109,30 @@ function doPost(e) {
       return jsonResponse(runMonthlyExecutiveSummary_(data.overrideRecipients || '', true));
     }
 
+    if (action === 'testParticipantReminders') {
+      return jsonResponse(runParticipantUpcomingReminders_(data.overrideRecipients || '', true));
+    }
+
+    if (action === 'testPlantaFisicaReminders') {
+      return jsonResponse(runPlantaFisicaReminders_(data.overrideRecipients || '', true));
+    }
+
+    if (action === 'generateMjsSession') {
+      return jsonResponse(handleGenerateMjsSession_(data));
+    }
+
+    if (action === 'transcribeMeetingAudio') {
+      return jsonResponse(handleTranscribeMeetingAudio_(data));
+    }
+
+    if (action === 'generateMeetingMinutes') {
+      return jsonResponse(handleGenerateMeetingMinutes_(data));
+    }
+
+    if (action === 'runAiJsonPrompt') {
+      return jsonResponse(handleRunAiJsonPrompt_(data));
+    }
+
     return jsonResponse({ ok: false, error: 'Acción no reconocida: ' + action });
   } catch (err) {
     return jsonResponse({
@@ -110,12 +143,65 @@ function doPost(e) {
 }
 
 /**
- * Permite comprobar en el navegador que el Web App está activo
+ * Permite comprobar estado en navegador o entregar feed .ics sincronizable (?action=ics)
  */
-function doGet() {
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  if (params.action === 'ics') {
+    const scope = String(params.scope || 'public');
+    const props = PropertiesService.getScriptProperties();
+    const expectedToken = String(props.getProperty('ICS_FEED_TOKEN') || '').trim();
+    const includePrivate =
+      scope === 'team' && Boolean(expectedToken) && String(params.token || '') === expectedToken;
+
+    if (scope === 'team' && !includePrivate) {
+      return ContentService.createTextOutput('Token de calendario inválido.').setMimeType(
+        ContentService.MimeType.TEXT
+      );
+    }
+
+    const state = fetchPortalStateFromFirestore_();
+    const events = buildUnifiedEventsFromState_(state).filter(function (ev) {
+      if (!ev || !ev.date) return false;
+      if (!includePrivate && ev.visibility !== 'publico') return false;
+      if (params.plantel && ev.plantel !== params.plantel) return false;
+      return true;
+    });
+
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//ESFER Salesianos//Portal Pastoral Sync//ES',
+      'X-WR-CALNAME:' + (includePrivate ? 'Pastoral ESFER (Equipo)' : 'Pastoral ESFER Chihuahua'),
+      'X-WR-TIMEZONE:' + TIMEZONE,
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+    ];
+
+    events.forEach(function (ev) {
+      const st = String(ev.startTime || '09:00').replace(':', '');
+      const et = String(ev.endTime || '11:00').replace(':', '');
+      const dStr = String(ev.date || '').replace(/-/g, '');
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + String(ev.id || dStr) + '@portal-pastoral-esfer');
+      lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + (st + '00').slice(0, 6));
+      lines.push('DTEND;TZID=' + TIMEZONE + ':' + dStr + 'T' + (et + '00').slice(0, 6));
+      lines.push('SUMMARY:' + String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')');
+      if (ev.location) {
+        lines.push('LOCATION:' + String(ev.location).replace(/[,;\n]/g, ' '));
+      }
+      lines.push('END:VEVENT');
+    });
+
+    lines.push('END:VCALENDAR');
+    return ContentService.createTextOutput(lines.join('\r\n')).setMimeType(
+      ContentService.MimeType.ICAL
+    );
+  }
+
   return jsonResponse({
     ok: true,
-    service: 'Portal Pastoral ESFER Salesianos · Automatización Drive + Recordatorios v3',
+    service: 'Portal Pastoral ESFER Salesianos · Automatización Drive + Recordatorios + IA + Feed ICS v4',
     status: 'activo',
   });
 }
@@ -136,6 +222,8 @@ function instalarDisparadoresAutomaticos() {
     sendUpcomingEventReminders: true,
     runWeeklyFullBackup: true,
     sendMonthlyExecutiveSummary: true,
+    sendParticipantUpcomingReminders: true,
+    sendPlantaFisicaReminders: true,
   };
   const existing = ScriptApp.getProjectTriggers();
   existing.forEach(function (t) {
@@ -151,7 +239,7 @@ function instalarDisparadoresAutomaticos() {
     .atHour(7)
     .create();
 
-  // 2) Recordatorio 48 h antes: todos los días entre 8:00 y 9:00 a.m.
+  // 2) Recordatorio 48 h antes al equipo: todos los días entre 8:00 y 9:00 a.m.
   ScriptApp.newTrigger('sendUpcomingEventReminders')
     .timeBased()
     .everyDays(1)
@@ -172,7 +260,29 @@ function instalarDisparadoresAutomaticos() {
     .atHour(8)
     .create();
 
-  Logger.log('4 disparadores instalados correctamente: semanal (lunes 7am), 48h (diario 8am), respaldo BD (domingo 11pm) y corte mensual (día 1, 8am).');
+  // 5) Recordatorio 48 h antes a familias/alumnos inscritos: diario ~9:00 a.m.
+  ScriptApp.newTrigger('sendParticipantUpcomingReminders')
+    .timeBased()
+    .everyDays(1)
+    .atHour(9)
+    .create();
+
+  // 6) Aviso automático a Planta Física (1 a 5 días antes): diario ~9:00 a.m.
+  ScriptApp.newTrigger('sendPlantaFisicaReminders')
+    .timeBased()
+    .everyDays(1)
+    .atHour(9)
+    .create();
+
+  Logger.log('6 disparadores instalados correctamente.');
+}
+
+function sendParticipantUpcomingReminders() {
+  Logger.log(JSON.stringify(runParticipantUpcomingReminders_('', false)));
+}
+
+function sendPlantaFisicaReminders() {
+  Logger.log(JSON.stringify(runPlantaFisicaReminders_('', false)));
 }
 
 /**
@@ -776,6 +886,8 @@ function buildUnifiedEventsFromState_(state) {
       title: c.name || 'Actividad',
       date: c.date || '',
       startTime: c.startTime || '',
+      endTime: c.endTime || '',
+      visibility: c.visibility || 'interno',
       plantel: c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : (c.plantel || 'General'),
       location: c.location || '',
       status: c.status || 'En planeación',
@@ -795,6 +907,8 @@ function buildUnifiedEventsFromState_(state) {
         title: e.title || 'Evento',
         date: e.date || '',
         startTime: e.startTime || '',
+        endTime: e.endTime || '',
+        visibility: e.visibility || 'interno',
         plantel: e.plantel || 'General',
         location: e.location || '',
         status: e.status || 'Programado',
@@ -1390,6 +1504,300 @@ function esc_(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/\n/g, '<br/>');
+}
+
+// ============================================================================
+// RECORDATORIO 48H A FAMILIAS INSCRITAS Y AVISO A PLANTA FÍSICA
+// ============================================================================
+
+function runParticipantUpcomingReminders_(overrideTestEmail, forceIfEmpty) {
+  const state = fetchPortalStateFromFirestore_();
+  const settings = state.portalSettings || {};
+  if (!overrideTestEmail && settings.autoRemindRegistered48h === false) {
+    return { ok: true, skipped: true, message: 'Recordatorio a familias desactivado.' };
+  }
+  const tomorrow = formatIsoDate_(addDays_(new Date(), 1));
+  const dayAfter = formatIsoDate_(addDays_(new Date(), 2));
+  const events = buildUnifiedEventsFromState_(state).filter(function (ev) {
+    return ev.date === tomorrow || ev.date === dayAfter;
+  });
+  if (events.length === 0) {
+    if (forceIfEmpty && overrideTestEmail) {
+      MailApp.sendEmail({
+        to: overrideTestEmail,
+        subject: 'Prueba Recordatorio 48h a Familias (Sin eventos próximos)',
+        htmlBody: '<p>No hay actividades registradas para mañana ni pasado mañana.</p>',
+        name: 'Portal Pastoral ESFER Salesianos',
+      });
+      return { ok: true, message: 'Prueba enviada a ' + overrideTestEmail + ' (sin eventos próximos).' };
+    }
+    return { ok: true, skipped: true, message: 'Sin eventos próximos en 48 h.' };
+  }
+
+  const eventIds = {};
+  events.forEach(function (e) { eventIds[e.id] = e; });
+  const regs = fetchFirestoreCollection_('registrations');
+  let sent = 0;
+  const testRecipients = parseEmailList_(overrideTestEmail || '');
+
+  regs.forEach(function (r) {
+    const ev = eventIds[r.eventId];
+    if (!ev) return;
+    const toEmail = testRecipients.length > 0 ? testRecipients[0] : String(r.email || '').trim();
+    if (!toEmail || toEmail.indexOf('@') < 1) return;
+    if (testRecipients.length > 0 && sent >= 1) return;
+    MailApp.sendEmail({
+      to: toEmail,
+      subject: '⏰ Recordatorio · ' + ev.title + ' (' + ev.date + ') — Pastoral ESFER',
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:18px;background:#f8fafc;">' +
+          '<div style="background:#1A235A;color:#fff;padding:16px 20px;border-radius:12px 12px 0 0;">' +
+            '<div style="font-size:11px;color:#fde047;font-weight:700;">RECORDATORIO 48 HORAS ANTES</div>' +
+            '<h2 style="margin:4px 0 0;font-size:18px;">' + esc_(ev.title) + '</h2>' +
+          '</div>' +
+          '<div style="background:#fff;padding:18px 20px;border:1px solid #e2e8f0;border-radius:0 0 12px 12px;font-size:13px;color:#1e293b;">' +
+            '<p>Hola <strong>' + esc_(r.fullName || 'familia') + '</strong>, te recordamos los detalles de tu actividad:</p>' +
+            '<ul>' +
+              '<li><strong>Fecha:</strong> ' + esc_(ev.date) + '</li>' +
+              (ev.startTime ? '<li><strong>Horario:</strong> ' + esc_(ev.startTime) + (ev.endTime ? ' - ' + esc_(ev.endTime) : '') + '</li>' : '') +
+              (ev.location ? '<li><strong>Lugar:</strong> ' + esc_(ev.location) + '</li>' : '') +
+              (r.passCode ? '<li><strong>Folio de pase:</strong> ' + esc_(r.passCode) + '</li>' : '') +
+            '</ul>' +
+            '<p><a href="' + PORTAL_PUBLIC_URL + '/#/mis-pases">Consultar mis pases en línea</a></p>' +
+          '</div>' +
+        '</div>',
+      name: 'Departamento de Pastoral · ESFER Salesianos',
+    });
+    sent++;
+  });
+
+  if (sent === 0 && forceIfEmpty && overrideTestEmail) {
+    MailApp.sendEmail({
+      to: overrideTestEmail,
+      subject: 'Prueba Recordatorio 48h a Familias (Sin inscritos en próximos eventos)',
+      htmlBody: '<p>Hay eventos en los próximos 2 días, pero aún no tienen registros con correo (o las reglas privadas bloquearon la lectura directa sin OAuth).</p>',
+      name: 'Portal Pastoral ESFER Salesianos',
+    });
+    return { ok: true, message: 'Correo de prueba enviado a ' + overrideTestEmail + '.' };
+  }
+
+  return { ok: true, message: 'Recordatorio 48h enviado a ' + sent + ' participante(s).' };
+}
+
+function runPlantaFisicaReminders_(overrideRecipients, forceIfEmpty) {
+  const state = fetchPortalStateFromFirestore_();
+  const settings = state.portalSettings || {};
+  if (!overrideRecipients && settings.autoRemindPlantaFisica === false) {
+    return { ok: true, skipped: true, message: 'Aviso automático a Planta Física desactivado.' };
+  }
+  const minDate = formatIsoDate_(addDays_(new Date(), 1));
+  const maxDate = formatIsoDate_(addDays_(new Date(), 5));
+  const cartas = (state.cartasDescriptivas || []).filter(function (c) {
+    return (
+      c.status === 'Aprobado' &&
+      c.date >= minDate &&
+      c.date <= maxDate &&
+      c.plantaFisica &&
+      c.plantaFisica.enabled !== false &&
+      Array.isArray(c.plantaFisica.items) &&
+      c.plantaFisica.items.some(function (i) {
+        return i.quantity && String(i.quantity).toUpperCase() !== 'NO';
+      })
+    );
+  });
+  if (cartas.length === 0) {
+    if (forceIfEmpty && overrideRecipients) {
+      MailApp.sendEmail({
+        to: overrideRecipients,
+        subject: 'Prueba Aviso Planta Física (Sin actividades próximas)',
+        htmlBody: '<p>No hay Cartas Descriptivas aprobadas con requerimientos de Planta Física entre ' + esc_(minDate) + ' y ' + esc_(maxDate) + '.</p>',
+        name: 'Portal Pastoral ESFER Salesianos',
+      });
+      return { ok: true, message: 'Prueba de Planta Física enviada a ' + overrideRecipients + '.' };
+    }
+    return { ok: true, skipped: true, message: 'No hay cartas aprobadas con Planta Física en los próximos 5 días.' };
+  }
+  let sent = 0;
+  const overrideList = parseEmailList_(overrideRecipients || '');
+  const pfMap = settings.plantaFisicaEmails || {};
+  cartas.forEach(function (c) {
+    const recipients = overrideList.length > 0 ? overrideList : parseEmailList_(pfMap[c.plantel] || pfMap.General || '');
+    if (recipients.length === 0) return;
+    const rows = c.plantaFisica.items
+      .filter(function (i) { return i.quantity && String(i.quantity).toUpperCase() !== 'NO'; })
+      .map(function (i) { return '<li><strong>' + esc_(i.material) + ':</strong> ' + esc_(i.quantity) + '</li>'; })
+      .join('');
+    MailApp.sendEmail({
+      to: recipients.join(','),
+      subject: '🔧 Solicitud Planta Física (' + c.date + ') · ' + c.name + ' [' + (c.plantel || 'General') + ']',
+      htmlBody:
+        '<div style="font-family:Arial,sans-serif;font-size:13px;">' +
+          '<h3>Recordatorio de requerimientos de Planta Física</h3>' +
+          '<p><strong>Actividad:</strong> ' + esc_(c.name) + '<br/><strong>Fecha:</strong> ' + esc_(c.date) + ' · ' + esc_(c.startTime || '') + '<br/><strong>Lugar:</strong> ' + esc_(c.location || '') + '</p>' +
+          '<ul>' + rows + '</ul>' +
+        '</div>',
+      name: 'Portal Pastoral ESFER Salesianos',
+    });
+    sent++;
+  });
+  return { ok: true, message: 'Aviso de Planta Física enviado para ' + sent + ' actividad(es).' };
+}
+
+// ============================================================================
+// MÓDULO ASISTENTE IA (GOOGLE GEMINI · REQUIERE GEMINI_API_KEY EN PROPIEDADES)
+// ============================================================================
+
+function discoverGeminiFlashModels_(apiKey) {
+  try {
+    const listRes = UrlFetchApp.fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models',
+      {
+        method: 'get',
+        headers: { 'x-goog-api-key': apiKey },
+        muteHttpExceptions: true,
+      }
+    );
+    if (listRes.getResponseCode() !== 200) return [];
+    const data = JSON.parse(listRes.getContentText());
+    const models = Array.isArray(data && data.models) ? data.models : [];
+    const ids = [];
+    for (let i = 0; i < models.length; i++) {
+      const m = models[i];
+      const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      const name = String(m.name || '').replace(/^models\//, '');
+      if (methods.indexOf('generateContent') !== -1 && /flash/i.test(name) && !/lite|image|tts|audio/i.test(name)) {
+        ids.push(name);
+      }
+    }
+    return ids.reverse();
+  } catch (e) {
+    return [];
+  }
+}
+
+function callGeminiWithFallback_(apiKey, contents, generationConfig) {
+  const models = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+  let discovered = false;
+  let lastError = 'No se pudo obtener respuesta de Gemini.';
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const endpoint =
+      'https://generativelanguage.googleapis.com/v1beta/models/' +
+      encodeURIComponent(model) +
+      ':generateContent';
+
+    const res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': apiKey },
+      payload: JSON.stringify({
+        contents: contents,
+        generationConfig: generationConfig || { temperature: 0.45 },
+      }),
+      muteHttpExceptions: true,
+    });
+
+    const code = res.getResponseCode();
+    const bodyText = res.getContentText();
+    if (code >= 200 && code < 300) {
+      const json = JSON.parse(bodyText);
+      const raw =
+        (json &&
+          json.candidates &&
+          json.candidates[0] &&
+          json.candidates[0].content &&
+          json.candidates[0].content.parts &&
+          json.candidates[0].content.parts[0] &&
+          json.candidates[0].content.parts[0].text) ||
+        '';
+      return { ok: true, model: model, text: String(raw || '').trim() };
+    }
+
+    lastError = 'Gemini HTTP ' + code + ': ' + bodyText.slice(0, 250);
+    if (code === 404 && !discovered && i === models.length - 1) {
+      discovered = true;
+      const extra = discoverGeminiFlashModels_(apiKey);
+      for (let j = 0; j < extra.length; j++) {
+        if (models.indexOf(extra[j]) === -1) models.push(extra[j]);
+      }
+    } else if (code !== 404) {
+      break;
+    }
+  }
+  return { ok: false, error: lastError };
+}
+
+function handleGenerateMjsSession_(data) {
+  const apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) return { ok: false, error: 'Falta GEMINI_API_KEY en Propiedades del Script.' };
+  const prompt = String((data && data.prompt) || '').trim();
+  if (!prompt) return { ok: false, error: 'Falta el prompt para generar la sesión MJS.' };
+  const out = callGeminiWithFallback_(
+    apiKey,
+    [{ role: 'user', parts: [{ text: prompt }] }],
+    { temperature: 0.75, responseMimeType: 'application/json' }
+  );
+  if (!out.ok) return out;
+  const clean = out.text.replace(/^\s*```json\s*/i, '').replace(/^\s*```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  return { ok: true, model: out.model, session: JSON.parse(clean) };
+}
+
+function handleTranscribeMeetingAudio_(data) {
+  const apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) return { ok: false, error: 'Falta GEMINI_API_KEY en Propiedades del Script.' };
+  const audioBase64 = String((data && data.audioBase64) || '').trim();
+  const mimeType = String((data && data.mimeType) || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const blockIndex = Number((data && data.blockIndex) || 1);
+  const meetingTitle = String((data && data.meetingTitle) || 'Reunión de Pastoral').trim();
+  if (!audioBase64) return { ok: false, error: 'Falta el bloque de audio para transcribir.' };
+
+  const prompt =
+    'Transcribe en español de México este audio presencial correspondiente al bloque #' +
+    blockIndex +
+    ' de la reunión "' +
+    meetingTitle +
+    '" del Departamento de Pastoral (ESFER Salesianos Chihuahua). ' +
+    'Separa por párrafos claros según cambios de tema o intervención (sin inventar datos ni nombres que no se escuchen). ' +
+    'Si hay frases poco audibles, indícalo brevemente con [inaudible]. Devuelve solo la transcripción limpia en texto plano.';
+
+  const out = callGeminiWithFallback_(
+    apiKey,
+    [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: mimeType, data: audioBase64 } }] }],
+    { temperature: 0.2 }
+  );
+  if (!out.ok) return out;
+  return { ok: true, model: out.model, transcript: out.text };
+}
+
+function handleGenerateMeetingMinutes_(data) {
+  const apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) return { ok: false, error: 'Falta GEMINI_API_KEY en Propiedades del Script.' };
+  const prompt = String((data && data.prompt) || '').trim();
+  if (!prompt) return { ok: false, error: 'Falta el prompt para generar la minuta y presentación.' };
+  const out = callGeminiWithFallback_(
+    apiKey,
+    [{ role: 'user', parts: [{ text: prompt }] }],
+    { temperature: 0.45, responseMimeType: 'application/json' }
+  );
+  if (!out.ok) return out;
+  const clean = out.text.replace(/^\s*```json\s*/i, '').replace(/^\s*```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  return { ok: true, model: out.model, result: JSON.parse(clean) };
+}
+
+function handleRunAiJsonPrompt_(data) {
+  const apiKey = String(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY') || '').trim();
+  if (!apiKey) return { ok: false, error: 'Falta GEMINI_API_KEY en Propiedades del Script.' };
+  const prompt = String((data && data.prompt) || '').trim();
+  if (!prompt) return { ok: false, error: 'Falta el prompt.' };
+  const out = callGeminiWithFallback_(
+    apiKey,
+    [{ role: 'user', parts: [{ text: prompt }] }],
+    { temperature: 0.45, responseMimeType: 'application/json' }
+  );
+  if (!out.ok) return out;
+  const clean = out.text.replace(/^\s*```json\s*/i, '').replace(/^\s*```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  return { ok: true, model: out.model, result: JSON.parse(clean) };
 }
 
 function jsonResponse(obj) {

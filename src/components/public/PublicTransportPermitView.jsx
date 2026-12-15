@@ -708,7 +708,9 @@ export function PublicTransportPermitView({
                   setStudentName('');
                   setStudentMatricula('');
                   setStudentAge('');
-                  setGradeGroup('');
+                  setSchoolLevel('');
+                  setSchoolGrade('');
+                  setSchoolGroup('');
                   setAllergies('');
                   setSignatureDataUrl('');
                   setAcceptedLetter(false);
@@ -737,7 +739,7 @@ export function PublicTransportPermitView({
       parentName: isAdultRetiro ? studentName : parentName,
       studentName,
       studentAge,
-      gradeGroup: isExternalPlantel ? '' : gradeGroup,
+      gradeGroup: isExternalPlantel ? '' : resolvedGradeGroup,
       plantel: isAdultRetiro ? plantel || 'Externo / Exalumno' : resolvedPlantelLabel,
       mode,
       plate,

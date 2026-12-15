@@ -4,6 +4,10 @@
 
 import { getDimensionById, getSubdimensionById } from '../constants/esaCatalog';
 import { PEPSAL_AREAS, getPepsalAreaById, getPepsalRetoById } from '../constants/pepsalCatalog';
+import {
+  buildMeetingMinutesPrompt,
+  normalizeMeetingAiResult,
+} from './meetingAiHelpers';
 
 const VALID_MJS_GAME_MOMENTS = [
   'Bienvenida / Rompehielos',
@@ -553,6 +557,35 @@ export const automationService = {
     return {
       model: result.model || 'gemini',
       session: normalized,
+    };
+  },
+
+  async transcribeMeetingAudio(
+    portalSettings,
+    { audioBase64, mimeType = 'audio/webm', blockIndex = 1, meetingTitle = '' }
+  ) {
+    const result = await callAppsScript(portalSettings, 'transcribeMeetingAudio', {
+      audioBase64,
+      mimeType,
+      blockIndex,
+      meetingTitle,
+    });
+    return {
+      model: result.model || 'gemini',
+      transcript: String(result.transcript || '').trim(),
+    };
+  },
+
+  async generateMeetingMinutes(portalSettings, minute = {}) {
+    const prompt = buildMeetingMinutesPrompt(minute);
+    const result = await callAppsScript(portalSettings, 'generateMeetingMinutes', {
+      meetingTitle: minute.title || '',
+      prompt,
+    });
+    const normalized = normalizeMeetingAiResult(result.result || result.data || result.text);
+    return {
+      model: result.model || 'gemini',
+      ...normalized,
     };
   },
 };

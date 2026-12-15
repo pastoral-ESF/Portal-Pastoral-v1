@@ -33,6 +33,10 @@ const EventRegistrationModal = lazyNamed(
   'EventRegistrationModal'
 );
 const MjsRepositoryView = lazyNamed(() => import('./MjsRepositoryView'), 'MjsRepositoryView');
+const MeetingsMinutesView = lazyNamed(
+  () => import('./MeetingsMinutesView'),
+  'MeetingsMinutesView'
+);
 const AdminPanelView = lazyNamed(() => import('./AdminPanelView'), 'AdminPanelView');
 const PortalContentEditorView = lazyNamed(
   () => import('./PortalContentEditorView'),
@@ -273,9 +277,23 @@ export function BackstageRouter({
           role={backstageRole}
           currentUser={currentUser}
           portalSettings={db.portalSettings}
+          unifiedEvents={scopedUnifiedEvents}
+          tasks={db.tasks || []}
+          onAddTask={isPastoralTeam ? handlers.handleAddTask : null}
           onAddResource={handlers.handleAddMjsResource}
           onDeleteResource={handlers.handleDeleteMjsResource}
           onPrintSession={handlers.handlePrintMjsSession}
+          onToast={onToast}
+        />
+      )}
+
+      {backstageTab === 'reuniones' && isPastoralTeam && (
+        <MeetingsMinutesView
+          currentUser={currentUser}
+          portalSettings={db.portalSettings}
+          unifiedEvents={scopedUnifiedEvents}
+          tasks={db.tasks || []}
+          onAddTask={handlers.handleAddTask}
           onToast={onToast}
         />
       )}

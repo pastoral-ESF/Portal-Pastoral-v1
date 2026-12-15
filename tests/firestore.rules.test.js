@@ -563,4 +563,39 @@ describe('Firestore Security Rules - Portal Pastoral ESFER', () => {
     await assertFails(setDoc(doc(anim, 'portalPrivate', 'automation'), { a: 1 }));
     await assertFails(setDoc(doc(aux, 'portalPrivate', 'automation'), { a: 1 }));
   });
+
+  it('14. pastoralMinutes: solo equipo pastoral (sdb, coordinador, auxiliar) lee y edita; animador y anónimo bloqueados', async () => {
+    const anon = testEnv.unauthenticatedContext().firestore();
+    const noProfile = testEnv
+      .authenticatedContext('uid-unknown', { email: 'intruso@gmail.com' })
+      .firestore();
+    const anim = testEnv
+      .authenticatedContext('uid-anim-existing', { email: 'animador.activo@esfer.test' })
+      .firestore();
+    const aux = testEnv
+      .authenticatedContext('uid-aux', { email: 'aux@esfer.test' })
+      .firestore();
+    const coord = testEnv
+      .authenticatedContext('uid-coord', { email: 'coord@esfer.test' })
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(doc(aux, 'pastoralMinutes', 'min-1'), {
+        title: 'Reunión Mensual Diciembre',
+        date: '2026-12-15',
+      })
+    );
+    await assertSucceeds(getDoc(doc(coord, 'pastoralMinutes', 'min-1')));
+    await assertSucceeds(getDocs(collection(aux, 'pastoralMinutes')));
+    await assertSucceeds(
+      updateDoc(doc(coord, 'pastoralMinutes', 'min-1'), { title: 'Reunión Actualizada' })
+    );
+
+    await assertFails(getDoc(doc(anon, 'pastoralMinutes', 'min-1')));
+    await assertFails(getDocs(collection(anon, 'pastoralMinutes')));
+    await assertFails(getDoc(doc(noProfile, 'pastoralMinutes', 'min-1')));
+    await assertFails(getDoc(doc(anim, 'pastoralMinutes', 'min-1')));
+    await assertFails(getDocs(collection(anim, 'pastoralMinutes')));
+    await assertFails(setDoc(doc(anim, 'pastoralMinutes', 'min-2'), { title: 'No autorizado' }));
+  });
 });

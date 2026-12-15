@@ -20,6 +20,7 @@ import {
 } from '../../constants/config';
 import { Modal } from '../common/Modal';
 import { MjsSessionPlannerPanel } from './MjsSessionPlannerPanel';
+import { MeetingsMinutesView } from './MeetingsMinutesView';
 import { mjsSessionService } from '../../services/mjsSessionService';
 import { mjsDirectoryService } from '../../services/mjsDirectoryService';
 import { getMjsAssociationLogo } from '../../constants/mjsLogos';
@@ -93,6 +94,9 @@ export function MjsRepositoryView({
   role,
   currentUser,
   portalSettings,
+  unifiedEvents = [],
+  tasks = [],
+  onAddTask = null,
   onAddResource,
   onDeleteResource,
   onPrintSession,
@@ -100,7 +104,7 @@ export function MjsRepositoryView({
 }) {
   const isPastoralTeam = isPastoralTeamRole(role);
   const isAnimador = role === ROLES.ANIMADOR;
-  const [activeRepo, setActiveRepo] = useState(isPastoralTeam ? 'pastoral' : 'mjs'); // 'pastoral' | 'mjs' | 'sesiones'
+  const [activeRepo, setActiveRepo] = useState(isPastoralTeam ? 'pastoral' : 'mjs'); // 'pastoral' | 'mjs' | 'sesiones' | 'minutas'
   const [selectedGroup, setSelectedGroup] = useState('Todos');
   const [addOpen, setAddOpen] = useState(false);
   const [viewing, setViewing] = useState(null);
@@ -108,8 +112,11 @@ export function MjsRepositoryView({
   const [plannerSessions, setPlannerSessions] = useState([]);
   const [dirAssociations, setDirAssociations] = useState([]);
 
-  // Seguridad por rol: Animadores MJS nunca ven recursos del área "pastoral"
-  const effectiveRepo = !isPastoralTeam && activeRepo === 'pastoral' ? 'mjs' : activeRepo;
+  // Seguridad por rol: Animadores MJS nunca ven recursos del área "pastoral" ni minutas privadas
+  const effectiveRepo =
+    !isPastoralTeam && (activeRepo === 'pastoral' || activeRepo === 'minutas')
+      ? 'mjs'
+      : activeRepo;
   const groupChoices = effectiveRepo === 'pastoral' ? PASTORAL_REPO_GROUPS : MJS_REPO_GROUPS;
   const typeChoices = effectiveRepo === 'pastoral' ? PASTORAL_RESOURCE_TYPES : MJS_RESOURCE_TYPES;
 
@@ -233,6 +240,11 @@ export function MjsRepositoryView({
                 <Lock className="h-3.5 w-3.5" />
                 Uso Interno · Solo Equipo de Pastoral
               </>
+            ) : effectiveRepo === 'minutas' ? (
+              <>
+                <Lock className="h-3.5 w-3.5" />
+                Minutas Privadas · Solo Equipo de Pastoral
+              </>
             ) : effectiveRepo === 'sesiones' ? (
               <>
                 <NotebookPen className="h-3.5 w-3.5" />
@@ -248,20 +260,24 @@ export function MjsRepositoryView({
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
             {effectiveRepo === 'pastoral'
               ? 'Repositorio y Subsidios de Pastoral'
-              : effectiveRepo === 'sesiones'
-                ? 'Planeador de Sesiones MJS'
-                : 'Repositorio MJS (Animadores y Pastoral)'}
+              : effectiveRepo === 'minutas'
+                ? 'Archivo de Reuniones y Minutas'
+                : effectiveRepo === 'sesiones'
+                  ? 'Planeador de Sesiones MJS'
+                  : 'Repositorio MJS (Animadores y Pastoral)'}
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
             {effectiveRepo === 'pastoral'
               ? 'Subsidios litúrgicos, guías de retiros, Buenos Días y documentos internos compartidos exclusivamente para el equipo de Pastoral.'
-              : effectiveRepo === 'sesiones'
-                ? 'Diseña, importa desde Word e imprime tus sesiones con juegos, los 4 momentos pastorales y anexos.'
-                : 'Itinerarios, temas, dinámicas y oraciones compartidas para los grupos de Glandorff, Kennedy y Cordilleras.'}
+              : effectiveRepo === 'minutas'
+                ? 'Minutas y presentaciones de las reuniones del Equipo Pastoral (SDB, Coordinación y Auxiliares). Oculto para animadores.'
+                : effectiveRepo === 'sesiones'
+                  ? 'Diseña, importa desde Word e imprime tus sesiones con juegos, los 4 momentos pastorales y anexos.'
+                  : 'Itinerarios, temas, dinámicas y oraciones compartidas para los grupos de Glandorff, Kennedy y Cordilleras.'}
           </p>
         </div>
 
-        {effectiveRepo !== 'sesiones' && (
+        {effectiveRepo !== 'sesiones' && effectiveRepo !== 'minutas' && (
           <button
             type="button"
             onClick={openAddModal}
@@ -291,6 +307,20 @@ export function MjsRepositoryView({
             <span>Subsidios de Pastoral ({pastoralCount})</span>
           </button>
         )}
+        {isPastoralTeam && (
+          <button
+            type="button"
+            onClick={() => switchRepo('minutas')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all ${
+              effectiveRepo === 'minutas'
+                ? 'bg-pastoral text-white shadow-sm'
+                : 'text-slate-600 hover:text-pastoral'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>Minutas de Reuniones</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => switchRepo('mjs')}
@@ -317,7 +347,17 @@ export function MjsRepositoryView({
         </button>
       </div>
 
-      {effectiveRepo === 'sesiones' ? (
+      {effectiveRepo === 'minutas' && isPastoralTeam ? (
+        <MeetingsMinutesView
+          currentUser={currentUser}
+          portalSettings={portalSettings}
+          unifiedEvents={unifiedEvents}
+          tasks={tasks}
+          onAddTask={onAddTask}
+          onToast={onToast}
+          embeddedInResources
+        />
+      ) : effectiveRepo === 'sesiones' ? (
         <MjsSessionPlannerPanel
           role={role}
           currentUser={currentUser}

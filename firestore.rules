@@ -251,6 +251,12 @@ service cloud.firestore {
       allow read, write: if isTeam();
     }
 
+    // Reuniones y Minutas de Pastoral: solo equipo pastoral (SDB, Coordinador y Auxiliares);
+    // animadores y público no tienen acceso alguno.
+    match /pastoralMinutes/{minuteId} {
+      allow read, write: if isTeam();
+    }
+
     // Todo lo demás queda denegado por defecto.
   }
 }

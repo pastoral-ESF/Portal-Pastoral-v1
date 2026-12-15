@@ -26,6 +26,7 @@ import {
   X,
   FolderKanban,
   Fingerprint,
+  NotebookTabs,
 } from 'lucide-react';
 import { LogoImage } from '../common/LogoImage';
 import { InstallPwaButton } from '../common/InstallPwaButton';
@@ -108,6 +109,14 @@ export const BACKSTAGE_TABS = [
     label: 'Marco Formativo',
     shortTag: 'MARCO',
     icon: BookOpen,
+    roles: PASTORAL_TEAM,
+    group: 'gestion',
+  },
+  {
+    id: 'reuniones',
+    label: 'Reuniones y Minutas',
+    shortTag: 'MINUTAS',
+    icon: NotebookTabs,
     roles: PASTORAL_TEAM,
     group: 'gestion',
   },

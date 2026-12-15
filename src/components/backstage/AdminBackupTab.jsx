@@ -22,6 +22,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { APPS_SCRIPT_GEMINI_SNIPPET } from '../../services/automationService';
+import { APPS_SCRIPT_MEETING_SNIPPET } from '../../services/meetingAiHelpers';
 import {
   DIRECTORY_PLANTELES,
   PLANTEL_DIRECTORY_GROUPS,
@@ -81,11 +82,15 @@ export function AdminBackupTab({
 }) {
   const alreadySharded = Boolean(portalSettings?.shardedCollectionsReady);
   const [showGeminiSnippet, setShowGeminiSnippet] = React.useState(false);
+  const [geminiSnippetKind, setGeminiSnippetKind] = React.useState('meetings');
   const [copiedGeminiSnippet, setCopiedGeminiSnippet] = React.useState(false);
+
+  const activeSnippetText =
+    geminiSnippetKind === 'meetings' ? APPS_SCRIPT_MEETING_SNIPPET : APPS_SCRIPT_GEMINI_SNIPPET;
 
   const handleCopyGeminiSnippet = async () => {
     try {
-      await navigator.clipboard.writeText(APPS_SCRIPT_GEMINI_SNIPPET);
+      await navigator.clipboard.writeText(activeSnippetText);
       setCopiedGeminiSnippet(true);
       setTimeout(() => setCopiedGeminiSnippet(false), 2500);
     } catch {
@@ -326,7 +331,7 @@ export function AdminBackupTab({
               </div>
               <div>
                 <h3 className="text-sm sm:text-base font-black text-slate-900">
-                  Asistente IA para Sesiones MJS (Google Gemini)
+                  Asistente IA para MJS y Reuniones / Minutas (Google Gemini)
                 </h3>
                 <p className="text-xs text-slate-500 max-w-2xl">
                   Tu Google Apps Script actúa como puente seguro para que la clave de Gemini nunca
@@ -374,9 +379,37 @@ export function AdminBackupTab({
                 </li>
               </ol>
 
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGeminiSnippetKind('meetings')}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    geminiSnippetKind === 'meetings'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-white border border-violet-200 text-violet-800'
+                  }`}
+                >
+                  Reuniones y Minutas (Audio + Síntesis)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeminiSnippetKind('mjs')}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${
+                    geminiSnippetKind === 'mjs'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-white border border-violet-200 text-violet-800'
+                  }`}
+                >
+                  Sesiones MJS
+                </button>
+              </div>
+
               <div className="relative">
                 <div className="flex items-center justify-between bg-slate-900 text-slate-200 px-3.5 py-2 rounded-t-xl text-[11px] font-bold">
-                  <span>Fragmento para Code.gs (Apps Script)</span>
+                  <span>
+                    Fragmento para Code.gs (
+                    {geminiSnippetKind === 'meetings' ? 'Reuniones y Minutas' : 'Sesiones MJS'})
+                  </span>
                   <button
                     type="button"
                     onClick={handleCopyGeminiSnippet}
@@ -387,7 +420,7 @@ export function AdminBackupTab({
                   </button>
                 </div>
                 <pre className="rounded-b-xl bg-slate-950 text-emerald-300 p-3.5 text-[11px] overflow-x-auto max-h-64 leading-relaxed font-mono">
-                  {APPS_SCRIPT_GEMINI_SNIPPET}
+                  {activeSnippetText}
                 </pre>
               </div>
             </div>

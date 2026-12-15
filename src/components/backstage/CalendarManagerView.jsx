@@ -277,6 +277,20 @@ export function CalendarManagerView({
     setModalOpen(false);
   };
 
+  const confirmAndDeleteQuickEvent = (evId, evTitle = '') => {
+    if (!onDeleteQuickEvent || !evId) return;
+    if (
+      !window.confirm(
+        `¿Eliminar el evento "${evTitle || 'sin título'}" del calendario? Esta acción no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    onDeleteQuickEvent(evId);
+    setSelectedEvent(null);
+    setModalOpen(false);
+  };
+
   const categories = useMemo(() => {
     const set = new Set();
     unifiedEvents.forEach((e) => {
@@ -1019,7 +1033,7 @@ export function CalendarManagerView({
                             </button>
                             <button
                               type="button"
-                              onClick={() => onDeleteQuickEvent(rawQuick.id)}
+                              onClick={() => confirmAndDeleteQuickEvent(rawQuick.id, rawQuick.title)}
                               className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                               title="Eliminar evento rápido"
                             >
@@ -1867,14 +1881,25 @@ export function CalendarManagerView({
                         )}
                         <CalendarExportMenu event={ev} compact onToast={onToast} />
                         {isQuick && rawQuick && (
-                          <button
-                            type="button"
-                            onClick={() => openEdit(rawQuick)}
-                            className="ml-auto inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            <span>Editar</span>
-                          </button>
+                          <div className="ml-auto flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(rawQuick)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => confirmAndDeleteQuickEvent(rawQuick.id, rawQuick.title)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 text-xs font-extrabold text-rose-700"
+                              title="Eliminar evento rápido"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Eliminar</span>
+                            </button>
+                          </div>
                         )}
                       </div>
                     </article>
@@ -2066,17 +2091,29 @@ export function CalendarManagerView({
                   </button>
                 )}
                 {selectedEvent.source === 'quick' ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const raw = quickEvents.find((q) => q.id === selectedEvent.id);
-                      if (raw) openEdit(raw);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-bold"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    Editar evento rápido
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const raw = quickEvents.find((q) => q.id === selectedEvent.id);
+                        if (raw) openEdit(raw);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-2 text-xs font-bold"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Editar evento rápido
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        confirmAndDeleteQuickEvent(selectedEvent.id, selectedEvent.title)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 px-3.5 py-2 text-xs font-extrabold"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Eliminar evento
+                    </button>
+                  </>
                 ) : null}
               </div>
               <CalendarExportMenu event={selectedEvent} onToast={onToast} />
@@ -2260,20 +2297,34 @@ export function CalendarManagerView({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              className="rounded-xl px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-5 py-2.5 text-xs font-extrabold shadow-sm"
-            >
-              Guardar Evento
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div>
+              {form.id && (
+                <button
+                  type="button"
+                  onClick={() => confirmAndDeleteQuickEvent(form.id, form.title)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 px-3.5 py-2.5 text-xs font-extrabold"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Eliminar evento</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-xl px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-5 py-2.5 text-xs font-extrabold shadow-sm"
+              >
+                Guardar Evento
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

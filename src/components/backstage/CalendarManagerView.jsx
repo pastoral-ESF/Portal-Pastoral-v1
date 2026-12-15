@@ -177,6 +177,7 @@ export function CalendarManagerView({
   onDeleteQuickEvent,
   onCreateCartaFromEvent,
   onOpenLinkedCarta,
+  onDeleteCarta,
   onOpenEvaluation,
   eventEvaluationConfigs = {},
   onOpenRegistration,
@@ -287,6 +288,20 @@ export function CalendarManagerView({
       return;
     }
     onDeleteQuickEvent(evId);
+    setSelectedEvent(null);
+    setModalOpen(false);
+  };
+
+  const confirmAndDeleteCartaEvent = (cartaId, evTitle = '') => {
+    if (!onDeleteCarta || !cartaId) return;
+    if (
+      !window.confirm(
+        `Este evento está vinculado a una Carta Descriptiva. ¿Eliminar "${evTitle || 'sin título'}" y su Carta Descriptiva? Esta acción no se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    onDeleteCarta(cartaId);
     setSelectedEvent(null);
     setModalOpen(false);
   };
@@ -1036,6 +1051,18 @@ export function CalendarManagerView({
                               onClick={() => confirmAndDeleteQuickEvent(rawQuick.id, rawQuick.title)}
                               className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                               title="Eliminar evento rápido"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                        {!isQuick && ev.cartaId && onDeleteCarta && (
+                          <div className="ml-auto flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => confirmAndDeleteCartaEvent(ev.cartaId, ev.title)}
+                              className="p-1.5 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Eliminar evento y Carta Descriptiva"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1901,6 +1928,19 @@ export function CalendarManagerView({
                             </button>
                           </div>
                         )}
+                        {!isQuick && ev.cartaId && onDeleteCarta && (
+                          <div className="ml-auto flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => confirmAndDeleteCartaEvent(ev.cartaId, ev.title)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 text-xs font-extrabold text-rose-700"
+                              title="Eliminar evento y Carta Descriptiva"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Eliminar</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </article>
                   );
@@ -2062,6 +2102,18 @@ export function CalendarManagerView({
                   >
                     <FileText className="h-3.5 w-3.5" />
                     Ver / Editar Carta Descriptiva
+                  </button>
+                )}
+                {selectedEvent.source === 'carta' && selectedEvent.cartaId && onDeleteCarta && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      confirmAndDeleteCartaEvent(selectedEvent.cartaId, selectedEvent.title)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 px-3.5 py-2 text-xs font-extrabold"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar
                   </button>
                 )}
                 <button

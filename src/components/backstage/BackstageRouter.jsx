@@ -210,6 +210,7 @@ export function BackstageRouter({
           onToggleQuickVisibility={handlers.handleToggleQuickVisibility}
           onSaveQuickEvent={handlers.handleSaveQuickEvent}
           onDeleteQuickEvent={handlers.handleDeleteQuickEvent}
+          onDeleteCarta={handlers.handleDeleteCarta}
           onCreateCartaFromEvent={(ev) => {
             setEditingCartaIntent({ presetFromEvent: ev });
             setBackstageTab('planeador');

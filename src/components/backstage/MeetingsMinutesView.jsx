@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Search,
@@ -24,6 +24,7 @@ import {
   ListChecks,
   ChevronDown,
   ChevronUp,
+  Upload,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { PLANTELES, PLANTEL_BADGE_STYLES, ROLES } from '../../constants/config';
@@ -85,6 +86,13 @@ export function MeetingsMinutesView({
   const [showManualAiBox, setShowManualAiBox] = useState(false);
   const [manualAiJson, setManualAiJson] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  // Procesador de texto / Importador Word (.docx / .txt)
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [importingDoc, setImportingDoc] = useState(false);
+  const docFileInputRef = useRef(null);
 
   const appsScriptReady = automationService.isStaffConfigured(portalSettings);
 
@@ -438,6 +446,106 @@ export function MeetingsMinutesView({
     }
   };
 
+  const openTextImporterModal = () => {
+    setImportModalOpen(true);
+  };
+
+  const handleLoadMinuteFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingDoc(true);
+    try {
+      const { extractTextFromMinuteFile } = await import('../../utils/docxMinuteImporter');
+      const rawText = await extractTextFromMinuteFile(file);
+      setImportText(rawText);
+      setImportFileName(file.name);
+      onToast?.(`Documento "${file.name}" cargado en el procesador. Revísalo y aplícalo.`, 'success');
+    } catch (err) {
+      onToast?.(err?.message || 'No se pudo leer el archivo Word o texto.', 'error');
+    } finally {
+      setImportingDoc(false);
+    }
+  };
+
+  const handleApplyImportedText = async ({ runGemini = false } = {}) => {
+    if (!importText.trim()) {
+      onToast?.('Escribe, pega o sube una minuta en el procesador primero.', 'error');
+      return;
+    }
+    setImportingDoc(true);
+    try {
+      const { parseMinuteFromText } = await import('../../utils/docxMinuteImporter');
+      const parsed = parseMinuteFromText(importText, importFileName);
+      const base = editingMinute || createBlankMinute(currentUser);
+      const merged = {
+        ...base,
+        title: parsed.title || base.title,
+        date: parsed.date || base.date,
+        plantel: parsed.plantel || base.plantel,
+        location: parsed.location || base.location,
+        customAttendees: [base.customAttendees, parsed.customAttendees]
+          .filter(Boolean)
+          .join(', '),
+        agendaPoints:
+          parsed.agendaPoints?.length > 0
+            ? [...(base.agendaPoints || []), ...parsed.agendaPoints]
+            : base.agendaPoints || [],
+        agreements:
+          parsed.agreements?.length > 0
+            ? [...(base.agreements || []), ...parsed.agreements]
+            : base.agreements || [],
+        needsText: [base.needsText, parsed.needsText].filter(Boolean).join('\n'),
+        executiveSummary: parsed.executiveSummary || base.executiveSummary || '',
+        manualNotes: [base.manualNotes, parsed.manualNotes].filter(Boolean).join('\n'),
+        nextMeetingFocus: parsed.nextMeetingFocus || base.nextMeetingFocus || '',
+        transcriptText: [base.transcriptText, parsed.rawText].filter(Boolean).join('\n\n'),
+      };
+
+      setEditingMinute(merged);
+      setImportModalOpen(false);
+
+      if (runGemini && appsScriptReady) {
+        setGeneratingAi(true);
+        try {
+          const aiRes = await automationService.generateMeetingMinutes(portalSettings, merged);
+          setEditingMinute((prev) => {
+            if (!prev) return prev;
+            const prevAgreements = (prev.agreements || []).filter((a) => a.title?.trim());
+            return {
+              ...prev,
+              executiveSummary: aiRes.executiveSummary || prev.executiveSummary || '',
+              keyTopics: aiRes.keyTopics?.length > 0 ? aiRes.keyTopics : prev.keyTopics || [],
+              agreements:
+                aiRes.agreements?.length > 0 ? aiRes.agreements : prevAgreements,
+              needsText: aiRes.needsText || prev.needsText || '',
+              nextMeetingFocus: aiRes.nextMeetingFocus || prev.nextMeetingFocus || '',
+              slides: aiRes.slides?.length > 0 ? aiRes.slides : prev.slides || [],
+            };
+          });
+          setEditorTab('minuta');
+          onToast?.('Minuta importada, estructurada y convertida a diapositivas con Gemini.', 'success');
+        } catch (aiErr) {
+          setEditorTab('datos');
+          onToast?.(
+            aiErr?.message ||
+              'Se importó el texto al editor, pero Gemini no respondió. Ya puedes editarlo manual.',
+            'info'
+          );
+        } finally {
+          setGeneratingAi(false);
+        }
+      } else {
+        setEditorTab('datos');
+        onToast?.('Minuta importada al editor. Revisa las pestañas antes de guardar.', 'success');
+      }
+    } catch (err) {
+      onToast?.(err?.message || 'No se pudo procesar el texto de la minuta.', 'error');
+    } finally {
+      setImportingDoc(false);
+    }
+  };
+
   const handleSaveMinute = async (e) => {
     e?.preventDefault?.();
     if (!editingMinute?.title?.trim()) {
@@ -526,14 +634,24 @@ export function MeetingsMinutesView({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={openNewMinute}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2.5 text-xs font-extrabold shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nueva Reunión</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openTextImporterModal}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 px-3.5 py-2.5 text-xs font-extrabold"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Procesador / Importar Word</span>
+            </button>
+            <button
+              type="button"
+              onClick={openNewMinute}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2.5 text-xs font-extrabold shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nueva Reunión</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1488,6 +1606,115 @@ export function MeetingsMinutesView({
         minute={presentingMinute}
         onPrintMinute={openPrintableMeetingMinute}
       />
+
+      {/* MODAL PROCESADOR DE TEXTO / IMPORTAR MINUTA EXISTENTE (.docx / texto) */}
+      <Modal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        title="Procesador de Texto · Importar Minuta Existente"
+        maxWidth="max-w-4xl"
+      >
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-indigo-950 max-w-xl">
+              <strong className="font-black">¿Ya tienes minutas en Word o Google Docs?</strong>{' '}
+              Sube un archivo <code>.docx</code> / <code>.txt</code> o pega aquí el texto completo
+              para editarlo y cargarlo automáticamente al historial privado del equipo.
+            </div>
+            <div>
+              <input
+                ref={docFileInputRef}
+                type="file"
+                accept=".docx,.txt,.md"
+                onChange={handleLoadMinuteFile}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={importingDoc}
+                onClick={() => docFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-extrabold shadow-xs"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>{importingDoc ? 'Leyendo archivo...' : 'Subir Word (.docx / .txt)'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: '+ Título:', insert: 'Título: ' },
+                  { label: '+ Fecha:', insert: 'Fecha: ' },
+                  { label: '+ Asistentes:', insert: 'Asistentes: ' },
+                  { label: '+ Orden del día:', insert: '\nOrden del día:\n- ' },
+                  { label: '+ Acuerdos:', insert: '\nAcuerdos:\n- ' },
+                  { label: '+ Necesidades:', insert: '\nNecesidades:\n- ' },
+                ].map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() => setImportText((prev) => `${prev}${prev ? '\n' : ''}${chip.insert}`)}
+                    className="rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-900 px-2.5 py-1 text-[11px] font-bold transition-colors"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] font-bold text-slate-400">
+                {importText.trim() ? `${importText.trim().split(/\s+/).length} palabras` : '0 palabras'}
+              </span>
+            </div>
+
+            <textarea
+              rows={13}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder={`Pega o redacta aquí la minuta completa...\n\nEjemplo:\nReunión Mensual de Pastoral — Noviembre 2026\nFecha: 12 de noviembre de 2026\nAsistentes: P. Paco, Enrique, Liz, Paola\n\nOrden del día:\n- Revisión Posada MJS\n- Permisos de Semana Cultural\n\nAcuerdos:\n- Abrir inscripciones el lunes 16`}
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white p-4 text-xs sm:text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-pastoral/20"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                setImportText('');
+                setImportFileName('');
+              }}
+              className="rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 px-3 py-2"
+            >
+              Limpiar texto
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={importingDoc || !importText.trim()}
+                onClick={() => handleApplyImportedText({ runGemini: false })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:opacity-45 text-white px-4 py-2 text-xs font-extrabold"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>Extraer directo al editor</span>
+              </button>
+              <button
+                type="button"
+                disabled={importingDoc || generatingAi || !importText.trim() || !appsScriptReady}
+                onClick={() => handleApplyImportedText({ runGemini: true })}
+                title={
+                  appsScriptReady
+                    ? 'Extrae el texto y usa Gemini para redactar resumen, acuerdos y diapositivas'
+                    : 'Requiere Apps Script y Gemini configurados'
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 disabled:opacity-45 text-white px-4 py-2 text-xs font-extrabold shadow-xs"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                <span>Importar + organizar con Gemini</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

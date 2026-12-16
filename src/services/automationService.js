@@ -674,6 +674,33 @@ export const automationService = {
       teamWebcal: teamHttps.replace(/^https?:\/\//i, 'webcal://'),
     };
   },
+
+  isGoogleCalendarInstantConfigured(portalSettings) {
+    return Boolean(
+      this.isStaffConfigured(portalSettings) &&
+        String(portalSettings?.googleTeamCalendarId || '').trim()
+    );
+  },
+
+  async syncGoogleCalendarEvent(portalSettings, { operation = 'upsert', event = {} } = {}) {
+    return callAppsScript(portalSettings, 'syncGoogleCalendarEvent', {
+      calendarId: String(portalSettings?.googleTeamCalendarId || '').trim(),
+      operation,
+      event,
+    });
+  },
+
+  async syncGoogleCalendarBatch(
+    portalSettings,
+    { events = [], purgeOrphans = false, allValidIds = [] } = {}
+  ) {
+    return callAppsScript(portalSettings, 'syncGoogleCalendarBatch', {
+      calendarId: String(portalSettings?.googleTeamCalendarId || '').trim(),
+      events,
+      purgeOrphans,
+      allValidIds,
+    });
+  },
 };
 
 export const APPS_SCRIPT_CALENDAR_EVAL_ICS_SNIPPET = `// ============================================================================

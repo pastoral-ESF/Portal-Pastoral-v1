@@ -62,6 +62,10 @@ export function AdminBackupTab({
   setAutoRemindRegistered48h,
   autoRemindPlantaFisica,
   setAutoRemindPlantaFisica,
+  googleTeamCalendarId,
+  setGoogleTeamCalendarId,
+  googleTeamCalendarAutoSync,
+  setGoogleTeamCalendarAutoSync,
   reminderTeamEmails,
   setReminderTeamEmails,
   plantelDirectory,
@@ -297,6 +301,44 @@ export function AdminBackupTab({
               Guarda este mismo token en Apps Script → Propiedades del script como{' '}
               <code>ICS_FEED_TOKEN</code> para activar el botón <strong>Sincronizar (.ics)</strong>{' '}
               en Calendarios.
+            </p>
+          </div>
+
+          <div className="md:col-span-2 space-y-2 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-3.5">
+            <label className="block text-xs font-extrabold text-emerald-950 uppercase">
+              ID de Google Calendar del Equipo (Sincronización instantánea en ~2 s)
+            </label>
+            <input
+              type="text"
+              value={googleTeamCalendarId || ''}
+              onChange={(e) => setGoogleTeamCalendarId?.(e.target.value)}
+              placeholder="Ej. c_abc123456@group.calendar.google.com"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500"
+            />
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={googleTeamCalendarAutoSync !== false}
+                onChange={(e) => setGoogleTeamCalendarAutoSync?.(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span>
+                Actualizar Google Calendar automáticamente al crear, mover o eliminar eventos en el
+                Portal
+              </span>
+            </label>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Crea un calendario secundario en{' '}
+              <a
+                href="https://calendar.google.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-emerald-800 underline"
+              >
+                calendar.google.com
+              </a>{' '}
+              (con <code>pastoral@esfersalesianos.edu.mx</code>), compártelo con tu equipo y copia
+              su <strong>ID de calendario</strong> desde Configuración → Integrar calendario.
             </p>
           </div>
         </div>

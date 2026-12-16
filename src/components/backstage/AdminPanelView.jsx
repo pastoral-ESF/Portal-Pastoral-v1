@@ -82,6 +82,12 @@ export function AdminPanelView({
   const [autoRemindPlantaFisica, setAutoRemindPlantaFisica] = useState(
     () => portalSettings?.autoRemindPlantaFisica !== false
   );
+  const [googleTeamCalendarId, setGoogleTeamCalendarId] = useState(
+    () => portalSettings?.googleTeamCalendarId || ''
+  );
+  const [googleTeamCalendarAutoSync, setGoogleTeamCalendarAutoSync] = useState(
+    () => portalSettings?.googleTeamCalendarAutoSync !== false
+  );
   const [reminderTeamEmails, setReminderTeamEmails] = useState(
     () => portalSettings?.reminderTeamEmails || ''
   );
@@ -138,6 +144,12 @@ export function AdminPanelView({
     if (typeof portalSettings?.autoRemindPlantaFisica === 'boolean') {
       setAutoRemindPlantaFisica(portalSettings.autoRemindPlantaFisica);
     }
+    if (typeof portalSettings?.googleTeamCalendarId === 'string') {
+      setGoogleTeamCalendarId(portalSettings.googleTeamCalendarId);
+    }
+    if (typeof portalSettings?.googleTeamCalendarAutoSync === 'boolean') {
+      setGoogleTeamCalendarAutoSync(portalSettings.googleTeamCalendarAutoSync);
+    }
     if (typeof portalSettings?.reminderTeamEmails === 'string') {
       setReminderTeamEmails(portalSettings.reminderTeamEmails);
     }
@@ -190,6 +202,8 @@ export function AdminPanelView({
     autoEmailRegistrationConfirm: autoEmailRegConfirm,
     autoRemindRegistered48h,
     autoRemindPlantaFisica,
+    googleTeamCalendarId: googleTeamCalendarId.trim(),
+    googleTeamCalendarAutoSync,
     reminderTeamEmails: reminderTeamEmails.trim(),
     plantelDirectory,
     plantelNotificationEmails: compilePlantelEmailsFromDirectory(plantelDirectory),
@@ -618,6 +632,10 @@ export function AdminPanelView({
           setAutoRemindRegistered48h={setAutoRemindRegistered48h}
           autoRemindPlantaFisica={autoRemindPlantaFisica}
           setAutoRemindPlantaFisica={setAutoRemindPlantaFisica}
+          googleTeamCalendarId={googleTeamCalendarId}
+          setGoogleTeamCalendarId={setGoogleTeamCalendarId}
+          googleTeamCalendarAutoSync={googleTeamCalendarAutoSync}
+          setGoogleTeamCalendarAutoSync={setGoogleTeamCalendarAutoSync}
           reminderTeamEmails={reminderTeamEmails}
           setReminderTeamEmails={setReminderTeamEmails}
           plantelDirectory={plantelDirectory}

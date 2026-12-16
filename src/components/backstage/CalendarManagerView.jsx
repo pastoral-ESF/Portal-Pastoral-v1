@@ -228,6 +228,7 @@ export function CalendarManagerView({
   const [feedModalOpen, setFeedModalOpen] = useState(false);
   const [copiedFeedKey, setCopiedFeedKey] = useState('');
   const [feedCheckState, setFeedCheckState] = useState(null); // { testing, ok, message }
+  const [gcalSyncState, setGcalSyncState] = useState(null); // { syncing, progress, message, ok }
   const [form, setForm] = useState(BLANK_EVENT);
   const [selectedDateIso, setSelectedDateIso] = useState(() => getLocalTodayIso());
   const [monthCursor, setMonthCursor] = useState(() => {
@@ -2454,6 +2455,7 @@ export function CalendarManagerView({
       >
         {(() => {
           const feedUrls = automationService.getCalendarFeedUrls(portalSettings, plantelFilter);
+          const instantReady = automationService.isGoogleCalendarInstantConfigured(portalSettings);
           const copyUrl = async (key, url) => {
             try {
               await navigator.clipboard.writeText(url);
@@ -2464,11 +2466,102 @@ export function CalendarManagerView({
               onToast?.('No se pudo copiar el enlace', 'error');
             }
           };
+          const handleRunFullGcalSync = async () => {
+            if (!instantReady) return;
+            const list = unifiedEvents.filter((ev) => ev && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || '')));
+            const allValidIds = list.map((ev) => String(ev.id)).filter(Boolean);
+            const batchSize = 35;
+            const totals = { created: 0, updated: 0, unchanged: 0, deletedOrphans: 0 };
+            setGcalSyncState({ syncing: true, ok: null, message: `Sincronizando 0 / ${list.length}...` });
+            try {
+              for (let i = 0; i < list.length; i += batchSize) {
+                const slice = list.slice(i, i + batchSize);
+                const isLast = i + batchSize >= list.length;
+                setGcalSyncState({
+                  syncing: true,
+                  ok: null,
+                  message: `Sincronizando ${Math.min(i + slice.length, list.length)} / ${list.length} eventos...`,
+                });
+                const res = await automationService.syncGoogleCalendarBatch(portalSettings, {
+                  events: slice,
+                  purgeOrphans: isLast,
+                  allValidIds: isLast ? allValidIds : [],
+                });
+                const st = res?.stats || {};
+                totals.created += Number(st.created || 0);
+                totals.updated += Number(st.updated || 0);
+                totals.unchanged += Number(st.unchanged || 0);
+                totals.deletedOrphans += Number(st.deletedOrphans || 0);
+              }
+              setGcalSyncState({
+                syncing: false,
+                ok: true,
+                message: `Listo: ${totals.created} creados, ${totals.updated} actualizados, ${totals.unchanged} sin cambios${
+                  totals.deletedOrphans > 0 ? `, ${totals.deletedOrphans} eliminados` : ''
+                }.`,
+              });
+              onToast?.('Google Calendar sincronizado al instante', 'success');
+            } catch (err) {
+              setGcalSyncState({
+                syncing: false,
+                ok: false,
+                message:
+                  err?.message ||
+                  'No se pudo sincronizar con Google Calendar. Verifica Code.gs y el ID del calendario.',
+              });
+              onToast?.('Error al sincronizar con Google Calendar', 'error');
+            }
+          };
           return (
             <div className="space-y-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-2.5">
+                <div className="text-xs font-black text-emerald-950">
+                  1. Sincronización Instantánea en Google Calendar (~2 segundos)
+                </div>
+                {instantReady ? (
+                  <>
+                    <p className="text-[11px] text-slate-700">
+                      Cada vez que crees, muevas o borres un evento en el Portal, se actualiza al
+                      instante en tu Google Calendar compartido. Usa este botón para cargar o
+                      reconciliar los <strong>{unifiedEvents.length}</strong> eventos del calendario.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={Boolean(gcalSyncState?.syncing)}
+                      onClick={handleRunFullGcalSync}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
+                    >
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span>
+                        {gcalSyncState?.syncing
+                          ? gcalSyncState.message
+                          : `Sincronizar todos ahora (${unifiedEvents.length})`}
+                      </span>
+                    </button>
+                    {gcalSyncState && !gcalSyncState.syncing && (
+                      <div
+                        className={`rounded-xl px-3 py-2 text-[11px] font-bold ${
+                          gcalSyncState.ok
+                            ? 'bg-white border border-emerald-300 text-emerald-900'
+                            : 'bg-rose-50 border border-rose-200 text-rose-800'
+                        }`}
+                      >
+                        {gcalSyncState.message}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[11px] text-emerald-900">
+                    Para tener actualizaciones en ~2 segundos sin esperar las 12–24 h de Google,
+                    configura el <strong>ID de Google Calendar del Equipo</strong> en{' '}
+                    <strong>Administración → Respaldos y Automatización</strong>.
+                  </p>
+                )}
+              </div>
+
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
                 <div className="text-xs font-black text-slate-900">
-                  1. Descarga directa del calendario (.ics)
+                  2. Descarga directa del calendario (.ics)
                 </div>
                 <p className="text-[11px] text-slate-600">
                   Descarga todos los eventos del ciclo ({baseFiltered.length}) o únicamente los visibles en el mes/vista actual ({filtered.length}).
@@ -2509,7 +2602,7 @@ export function CalendarManagerView({
 
               <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
                 <div className="text-xs font-black text-pastoral-deep">
-                  2. Enlace vivo de suscripción automática (webcal / Google Calendar)
+                  3. Enlace vivo de suscripción .ics (webcal / Apple Calendar / Google)
                 </div>
                 {feedUrls.teamHttps ? (
                   <div className="space-y-2">

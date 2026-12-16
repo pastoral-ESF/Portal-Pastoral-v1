@@ -589,10 +589,54 @@ export default function App() {
   );
 
   // --- Handlers de Persistencia ---
+  const mapCartaToCalendarPayload = (c) =>
+    c
+      ? {
+          id: c.id,
+          title: c.name || 'Actividad Pastoral',
+          date: c.date || '',
+          endDate: c.endDate || '',
+          startTime: c.startTime || '',
+          endTime: c.endTime || '',
+          plantel: c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : c.plantel || 'General',
+          location: c.location || '',
+          category: c.category || 'Pastoral',
+          visibility: c.visibility || 'interno',
+          description: c.objective || '',
+        }
+      : null;
+
+  const syncEventToGoogleCalendarInBg = (operation, eventPayload) => {
+    if (
+      !automationService.isGoogleCalendarInstantConfigured(effectivePortalSettings) ||
+      effectivePortalSettings?.googleTeamCalendarAutoSync === false ||
+      !eventPayload?.id
+    ) {
+      return;
+    }
+    automationService
+      .syncGoogleCalendarEvent(effectivePortalSettings, {
+        operation,
+        event: eventPayload,
+      })
+      .catch((err) => {
+        console.warn('Error en sincronización instantánea con Google Calendar:', err);
+      });
+  };
+
   const handleSaveCarta = (carta) => {
     const isEdit = Boolean(carta.id);
     const updated = storageService.saveCarta(carta);
     setDb(updated);
+    const savedCarta = carta.id
+      ? (updated.cartasDescriptivas || []).find((c) => c.id === carta.id)
+      : updated.cartasDescriptivas?.[0];
+    if (savedCarta) {
+      syncEventToGoogleCalendarInBg('upsert', mapCartaToCalendarPayload(savedCarta));
+      if (savedCarta.linkedQuickEventId) {
+        syncEventToGoogleCalendarInBg('delete', { id: savedCarta.linkedQuickEventId });
+      }
+    }
     recordAudit(
       'Carta Descriptiva',
       isEdit ? 'Editó' : 'Creó',
@@ -675,6 +719,7 @@ export default function App() {
     const target = (db.cartasDescriptivas || []).find((c) => c.id === id);
     const updated = storageService.deleteCarta(id);
     setDb(updated);
+    syncEventToGoogleCalendarInBg('delete', { id });
     recordAudit(
       'Carta Descriptiva',
       'Eliminó',
@@ -756,6 +801,9 @@ export default function App() {
     addToast(`Carta Descriptiva aprobada por ${approver}`);
 
     const approvedCarta = (updated.cartasDescriptivas || []).find((c) => c.id === id) || target;
+    if (approvedCarta) {
+      syncEventToGoogleCalendarInBg('upsert', mapCartaToCalendarPayload(approvedCarta));
+    }
     if (approvedCarta && automationService.isStaffConfigured(effectivePortalSettings)) {
       if (effectivePortalSettings?.autoBackupCartaOnApprove !== false) {
         automationService
@@ -985,6 +1033,12 @@ export default function App() {
     const isEdit = Boolean(event.id);
     const updated = storageService.saveQuickEvent(event);
     setDb(updated);
+    const savedEv = event.id
+      ? (updated.quickEvents || []).find((e) => e.id === event.id)
+      : updated.quickEvents?.[0];
+    if (savedEv) {
+      syncEventToGoogleCalendarInBg('upsert', savedEv);
+    }
     recordAudit(
       'Calendario',
       isEdit ? 'Editó' : 'Creó',
@@ -999,6 +1053,7 @@ export default function App() {
     const target = (db.quickEvents || []).find((e) => e.id === id);
     const updated = storageService.deleteQuickEvent(id);
     setDb(updated);
+    syncEventToGoogleCalendarInBg('delete', { id });
     recordAudit('Calendario', 'Eliminó', target?.title || id, target?.date || '', target?.plantel || '');
     addToast('Evento eliminado del calendario', 'info');
   };
@@ -1007,6 +1062,10 @@ export default function App() {
     const target = (db.quickEvents || []).find((e) => e.id === id);
     const updated = storageService.toggleQuickEventVisibility(id);
     setDb(updated);
+    const toggledEv = (updated.quickEvents || []).find((e) => e.id === id);
+    if (toggledEv) {
+      syncEventToGoogleCalendarInBg('upsert', toggledEv);
+    }
     recordAudit(
       'Calendario',
       'Cambió visibilidad',

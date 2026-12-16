@@ -133,6 +133,14 @@ function doPost(e) {
       return jsonResponse(handleRunAiJsonPrompt_(data));
     }
 
+    if (action === 'syncGoogleCalendarEvent') {
+      return jsonResponse(handleSyncGoogleCalendarEvent_(data));
+    }
+
+    if (action === 'syncGoogleCalendarBatch') {
+      return jsonResponse(handleSyncGoogleCalendarBatch_(data));
+    }
+
     return jsonResponse({ ok: false, error: 'Acción no reconocida: ' + action });
   } catch (err) {
     return jsonResponse({
@@ -280,6 +288,7 @@ function instalarDisparadoresAutomaticos() {
     sendMonthlyExecutiveSummary: true,
     sendParticipantUpcomingReminders: true,
     sendPlantaFisicaReminders: true,
+    syncAllPortalEventsToGoogleCalendar: true,
   };
   const existing = ScriptApp.getProjectTriggers();
   existing.forEach(function (t) {
@@ -330,7 +339,17 @@ function instalarDisparadoresAutomaticos() {
     .atHour(9)
     .create();
 
-  Logger.log('6 disparadores instalados correctamente.');
+  // 7) Respaldo de sincronización instantánea hacia Google Calendar cada 30 min
+  ScriptApp.newTrigger('syncAllPortalEventsToGoogleCalendar')
+    .timeBased()
+    .everyMinutes(30)
+    .create();
+
+  Logger.log('7 disparadores instalados correctamente.');
+}
+
+function syncAllPortalEventsToGoogleCalendar() {
+  Logger.log(JSON.stringify(runFullGoogleCalendarBackupSync_()));
 }
 
 function sendParticipantUpcomingReminders() {
@@ -1878,6 +1897,243 @@ function handleRunAiJsonPrompt_(data) {
   if (!out.ok) return out;
   const clean = out.text.replace(/^\s*```json\s*/i, '').replace(/^\s*```\s*/i, '').replace(/\s*```\s*$/i, '').trim();
   return { ok: true, model: out.model, result: JSON.parse(clean) };
+}
+
+// ============================================================================
+// SINCRONIZACIÓN INSTANTÁNEA EN GOOGLE CALENDAR NATIVO (CalendarApp)
+// ============================================================================
+
+function resolveGoogleCalendar_(calendarIdOverride) {
+  const calId = String(
+    calendarIdOverride ||
+    PropertiesService.getScriptProperties().getProperty('TEAM_GOOGLE_CALENDAR_ID') ||
+    ''
+  ).trim();
+  if (!calId) {
+    throw new Error('Falta configurar el ID de Google Calendar del Equipo (TEAM_GOOGLE_CALENDAR_ID).');
+  }
+  const cal = CalendarApp.getCalendarById(calId);
+  if (!cal) {
+    throw new Error('No se pudo abrir el calendario "' + calId + '". Verifica que exista y pertenezca o esté compartido con permiso de edición a esta cuenta.');
+  }
+  return cal;
+}
+
+function parseChihuahuaDateTime_(dateStr, timeStr, fallbackHhMm) {
+  const m = String(timeStr || '').match(/(\d{1,2}):(\d{2})/);
+  const hh = m ? Math.min(23, Math.max(0, Number(m[1]))) : Number(fallbackHhMm.slice(0, 2));
+  const mm = m ? Math.min(59, Math.max(0, Number(m[2]))) : Number(fallbackHhMm.slice(3, 5));
+  const hhmm = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  return Utilities.parseDate(String(dateStr).slice(0, 10) + ' ' + hhmm, TIMEZONE, 'yyyy-MM-dd HH:mm');
+}
+
+function buildCalendarEventPayload_(ev) {
+  const dateStr = String((ev && ev.date) || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const endDateStr =
+    ev.endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.endDate)) && ev.endDate >= dateStr
+      ? String(ev.endDate).slice(0, 10)
+      : dateStr;
+  const title = String(ev.title || 'Evento Pastoral').trim() + ' (' + String(ev.plantel || 'General') + ')';
+  const description = [
+    ev.description || '',
+    ev.category ? 'Categoría: ' + ev.category : '',
+    ev.plantel ? 'Plantel: ' + ev.plantel : '',
+    ev.visibility === 'publico' ? 'Visibilidad: Público' : 'Visibilidad: Interno',
+  ].filter(Boolean).join('\n');
+  const location = String(ev.location || '').trim();
+  const hasTime = /\d{1,2}:\d{2}/.test(String(ev.startTime || ''));
+
+  let startDt;
+  let endDt;
+  if (hasTime) {
+    startDt = parseChihuahuaDateTime_(dateStr, ev.startTime, '09:00');
+    endDt = parseChihuahuaDateTime_(endDateStr, ev.endTime || ev.startTime, '11:00');
+    if (endDt.getTime() <= startDt.getTime()) {
+      endDt = new Date(startDt.getTime() + 2 * 60 * 60 * 1000);
+    }
+  } else {
+    startDt = parseChihuahuaDateTime_(dateStr, '00:00', '00:00');
+    const endDayBase = parseChihuahuaDateTime_(endDateStr, '00:00', '00:00');
+    endDt = new Date(endDayBase.getTime() + 24 * 60 * 60 * 1000);
+  }
+
+  const hash = [
+    title,
+    hasTime ? 'T' : 'D',
+    startDt.getTime(),
+    endDt.getTime(),
+    location,
+    description,
+  ].join('|');
+
+  return {
+    id: String(ev.id || ''),
+    title: title,
+    description: description,
+    location: location,
+    isAllDay: !hasTime,
+    startDt: startDt,
+    endDt: endDt,
+    hash: hash,
+  };
+}
+
+function buildCalendarTagMap_(cal) {
+  const winStart = new Date('2025-01-01T00:00:00Z');
+  const winEnd = new Date('2029-12-31T23:59:59Z');
+  const existing = cal.getEvents(winStart, winEnd);
+  const map = {};
+  existing.forEach(function (gEv) {
+    const pid = String(gEv.getTag('portalEventId') || '').trim();
+    if (!pid) return;
+    if (map[pid]) {
+      // Limpia posible duplicado antiguo
+      try { gEv.deleteEvent(); } catch (e) {}
+      return;
+    }
+    map[pid] = gEv;
+  });
+  return map;
+}
+
+function upsertOneCalendarEvent_(cal, ev, tagMap) {
+  const payload = buildCalendarEventPayload_(ev);
+  if (!payload || !payload.id) return 'skipped';
+  const existing = tagMap[payload.id] || null;
+
+  if (existing) {
+    const prevHash = String(existing.getTag('portalSyncHash') || '');
+    if (prevHash === payload.hash) return 'unchanged';
+
+    if (Boolean(existing.isAllDayEvent()) !== payload.isAllDay) {
+      existing.deleteEvent();
+    } else {
+      existing.setTitle(payload.title);
+      if (payload.isAllDay) {
+        existing.setAllDayDates(payload.startDt, payload.endDt);
+      } else {
+        existing.setTime(payload.startDt, payload.endDt);
+      }
+      existing.setDescription(payload.description);
+      existing.setLocation(payload.location);
+      existing.setTag('portalSyncHash', payload.hash);
+      return 'updated';
+    }
+  }
+
+  const created = payload.isAllDay
+    ? cal.createAllDayEvent(payload.title, payload.startDt, payload.endDt, {
+        description: payload.description,
+        location: payload.location,
+      })
+    : cal.createEvent(payload.title, payload.startDt, payload.endDt, {
+        description: payload.description,
+        location: payload.location,
+      });
+  created.setTag('portalEventId', payload.id);
+  created.setTag('portalSyncHash', payload.hash);
+  tagMap[payload.id] = created;
+  return existing ? 'updated' : 'created';
+}
+
+function handleSyncGoogleCalendarEvent_(data) {
+  const cal = resolveGoogleCalendar_(data && data.calendarId);
+  const op = String((data && data.operation) || 'upsert');
+  const ev = (data && data.event) || {};
+  const targetId = String(ev.id || (data && data.eventId) || '').trim();
+  if (!targetId) {
+    return { ok: false, error: 'Falta el ID del evento.' };
+  }
+
+  const tagMap = buildCalendarTagMap_(cal);
+  if (op === 'delete') {
+    const existing = tagMap[targetId];
+    if (existing) {
+      existing.deleteEvent();
+      return { ok: true, operation: 'deleted', id: targetId };
+    }
+    return { ok: true, operation: 'not_found', id: targetId };
+  }
+
+  const status = upsertOneCalendarEvent_(cal, ev, tagMap);
+  return { ok: true, operation: status, id: targetId };
+}
+
+function handleSyncGoogleCalendarBatch_(data) {
+  const cal = resolveGoogleCalendar_(data && data.calendarId);
+  const events = Array.isArray(data && data.events) ? data.events : [];
+  const tagMap = buildCalendarTagMap_(cal);
+  const stats = { created: 0, updated: 0, unchanged: 0, skipped: 0, deletedOrphans: 0 };
+
+  events.forEach(function (ev) {
+    const res = upsertOneCalendarEvent_(cal, ev, tagMap);
+    if (stats[res] !== undefined) stats[res]++;
+  });
+
+  if (data && data.purgeOrphans && Array.isArray(data.allValidIds)) {
+    const validSet = {};
+    data.allValidIds.forEach(function (id) { validSet[String(id)] = true; });
+    Object.keys(tagMap).forEach(function (pid) {
+      if (!validSet[pid]) {
+        try {
+          tagMap[pid].deleteEvent();
+          stats.deletedOrphans++;
+        } catch (e) {}
+      }
+    });
+  }
+
+  return { ok: true, stats: stats };
+}
+
+function runFullGoogleCalendarBackupSync_() {
+  const state = fetchPortalStateFromFirestore_();
+  const settings = state.portalSettings || {};
+  const calId = String(
+    PropertiesService.getScriptProperties().getProperty('TEAM_GOOGLE_CALENDAR_ID') ||
+    settings.googleTeamCalendarId ||
+    ''
+  ).trim();
+  if (!calId) {
+    return { ok: true, skipped: true, message: 'Sin TEAM_GOOGLE_CALENDAR_ID configurado.' };
+  }
+  const cal = resolveGoogleCalendar_(calId);
+  const tagMap = buildCalendarTagMap_(cal);
+  const events = buildUnifiedEventsFromState_(state);
+  const validSet = {};
+  const stats = { created: 0, updated: 0, unchanged: 0, deletedOrphans: 0 };
+  let mutations = 0;
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (ev && ev.id) validSet[String(ev.id)] = true;
+    const payload = buildCalendarEventPayload_(ev);
+    if (!payload || !payload.id) continue;
+    const existing = tagMap[payload.id];
+    if (existing && String(existing.getTag('portalSyncHash') || '') === payload.hash) {
+      stats.unchanged++;
+      continue;
+    }
+    if (mutations >= 75) break; // Evita límite de tiempo por ejecución; termina en la siguiente pasada
+    const res = upsertOneCalendarEvent_(cal, ev, tagMap);
+    if (stats[res] !== undefined) stats[res]++;
+    mutations++;
+  }
+
+  if (mutations < 75) {
+    Object.keys(tagMap).forEach(function (pid) {
+      if (!validSet[pid] && mutations < 95) {
+        try {
+          tagMap[pid].deleteEvent();
+          stats.deletedOrphans++;
+          mutations++;
+        } catch (e) {}
+      }
+    });
+  }
+
+  return { ok: true, stats: stats };
 }
 
 function jsonResponse(obj) {

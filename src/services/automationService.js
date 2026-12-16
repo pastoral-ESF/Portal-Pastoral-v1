@@ -916,7 +916,9 @@ function doGet(e) {
       lines.push('END:VEVENT');
     });
     lines.push('END:VCALENDAR');
-    return ContentService.createTextOutput(lines.join('\\r\\n')).setMimeType(ContentService.MimeType.ICAL);
+    var output = ContentService.createTextOutput(lines.join('\\r\\n'));
+    if (params.preview === '1') return output.setMimeType(ContentService.MimeType.TEXT);
+    return output.setMimeType(ContentService.MimeType.ICAL).downloadAsFile('calendario-pastoral.ics');
   }
   return jsonResponse({
     ok: true,

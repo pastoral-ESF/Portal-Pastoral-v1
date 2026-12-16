@@ -227,6 +227,7 @@ export function CalendarManagerView({
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [feedModalOpen, setFeedModalOpen] = useState(false);
   const [copiedFeedKey, setCopiedFeedKey] = useState('');
+  const [feedCheckState, setFeedCheckState] = useState(null); // { testing, ok, message }
   const [form, setForm] = useState(BLANK_EVENT);
   const [selectedDateIso, setSelectedDateIso] = useState(() => getLocalTodayIso());
   const [monthCursor, setMonthCursor] = useState(() => {
@@ -2528,14 +2529,49 @@ export function CalendarManagerView({
                         )}
                         <span>{copiedFeedKey === 'team' ? 'Copiado' : 'Copiar enlace del equipo'}</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setFeedCheckState({ testing: true, ok: null, message: 'Probando enlace...' });
+                          try {
+                            const res = await fetch(`${feedUrls.teamHttps}&preview=1`);
+                            const txt = await res.text();
+                            const count = (txt.match(/BEGIN:VEVENT/g) || []).length;
+                            if (txt.includes('BEGIN:VCALENDAR')) {
+                              setFeedCheckState({
+                                testing: false,
+                                ok: true,
+                                message: `Feed funcionando correctamente: ${count} evento(s) listos para sincronizar.`,
+                              });
+                            } else {
+                              setFeedCheckState({
+                                testing: false,
+                                ok: false,
+                                message: txt.slice(0, 220) || `Respuesta HTTP ${res.status}`,
+                              });
+                            }
+                          } catch (err) {
+                            setFeedCheckState({
+                              testing: false,
+                              ok: false,
+                              message:
+                                err?.message ||
+                                'No se pudo conectar desde el navegador; prueba abrir Vista previa.',
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>{feedCheckState?.testing ? 'Probando...' : 'Probar enlace'}</span>
+                      </button>
                       <a
-                        href={feedUrls.teamHttps}
+                        href={`${feedUrls.teamHttps}&preview=1`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        <span>Probar enlace</span>
+                        <span>Ver texto .ics</span>
                       </a>
                       <a
                         href={feedUrls.teamWebcal}
@@ -2545,6 +2581,17 @@ export function CalendarManagerView({
                         <span>Abrir en Apple / Outlook</span>
                       </a>
                     </div>
+                    {feedCheckState && !feedCheckState.testing && (
+                      <div
+                        className={`rounded-xl px-3 py-2 text-[11px] font-bold ${
+                          feedCheckState.ok
+                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                            : 'bg-rose-50 border border-rose-200 text-rose-800'
+                        }`}
+                      >
+                        {feedCheckState.message}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5">

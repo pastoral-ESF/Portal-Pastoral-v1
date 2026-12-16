@@ -161,95 +161,105 @@ function parseIcsTimePart_(rawTime, fallbackHhMm) {
 }
 
 function doGet(e) {
-  const params = (e && e.parameter) || {};
-  if (params.action === 'ics') {
-    const scope = String(params.scope || 'public');
-    const props = PropertiesService.getScriptProperties();
-    const expectedToken = String(props.getProperty('ICS_FEED_TOKEN') || '').trim();
-    const includePrivate =
-      scope === 'team' && Boolean(expectedToken) && String(params.token || '') === expectedToken;
+  try {
+    const params = (e && e.parameter) || {};
+    if (params.action === 'ics') {
+      const scope = String(params.scope || 'public');
+      const props = PropertiesService.getScriptProperties();
+      const expectedToken = String(props.getProperty('ICS_FEED_TOKEN') || '').trim();
+      const includePrivate =
+        scope === 'team' && Boolean(expectedToken) && String(params.token || '') === expectedToken;
 
-    if (scope === 'team' && !includePrivate) {
-      return ContentService.createTextOutput('Token de calendario inválido.').setMimeType(
-        ContentService.MimeType.TEXT
-      );
+      if (scope === 'team' && !includePrivate) {
+        return ContentService.createTextOutput('Token de calendario inválido.').setMimeType(
+          ContentService.MimeType.TEXT
+        );
+      }
+
+      const state = fetchPortalStateFromFirestore_();
+      const events = buildUnifiedEventsFromState_(state).filter(function (ev) {
+        if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ''))) return false;
+        if (!includePrivate && ev.visibility !== 'publico') return false;
+        if (params.plantel && ev.plantel !== params.plantel) return false;
+        return true;
+      });
+
+      const dtStamp = Utilities.formatDate(new Date(), 'UTC', "yyyyMMdd'T'HHmmss'Z'");
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//ESFER Salesianos//Portal Pastoral Sync//ES',
+        'X-WR-CALNAME:' + (includePrivate ? 'Pastoral ESFER (Equipo)' : 'Pastoral ESFER Chihuahua'),
+        'X-WR-TIMEZONE:' + TIMEZONE,
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'BEGIN:VTIMEZONE',
+        'TZID:' + TIMEZONE,
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'TZOFFSETFROM:-0600',
+        'TZOFFSETTO:-0600',
+        'TZNAME:CST',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+      ];
+
+      events.forEach(function (ev) {
+        const dStr = String(ev.date).replace(/-/g, '');
+        const dEndStr =
+          ev.endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.endDate)) && ev.endDate >= ev.date
+            ? String(ev.endDate).replace(/-/g, '')
+            : dStr;
+        const hasTime = /\d{1,2}:\d{2}/.test(String(ev.startTime || ''));
+        const st = parseIcsTimePart_(ev.startTime, '09:00');
+        let et = parseIcsTimePart_(ev.endTime || ev.startTime, '11:00');
+        if (dStr === dEndStr && et < st) {
+          const endHh = Math.min(23, Number(st.slice(0, 2)) + 2);
+          et = String(endHh).padStart(2, '0') + st.slice(2, 4) + '00';
+        }
+
+        lines.push('BEGIN:VEVENT');
+        lines.push('UID:' + String(ev.id || dStr).replace(/[^a-zA-Z0-9._-]/g, '_') + '@portal-pastoral-esfer');
+        lines.push('DTSTAMP:' + dtStamp);
+        if (hasTime) {
+          lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + st);
+          lines.push('DTEND;TZID=' + TIMEZONE + ':' + dEndStr + 'T' + et);
+        } else {
+          const nextDay = formatIsoDate_(addDays_(new Date(ev.endDate && ev.endDate >= ev.date ? ev.endDate + 'T12:00:00' : ev.date + 'T12:00:00'), 1)).replace(/-/g, '');
+          lines.push('DTSTART;VALUE=DATE:' + dStr);
+          lines.push('DTEND;VALUE=DATE:' + nextDay);
+        }
+        lines.push('SUMMARY:' + escapeIcs_(String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')'));
+        if (ev.description) {
+          lines.push('DESCRIPTION:' + escapeIcs_(ev.description));
+        }
+        if (ev.location) {
+          lines.push('LOCATION:' + escapeIcs_(ev.location));
+        }
+        lines.push('STATUS:CONFIRMED');
+        lines.push('END:VEVENT');
+      });
+
+      lines.push('END:VCALENDAR');
+      const output = ContentService.createTextOutput(lines.join('\r\n'));
+      if (params.preview === '1') {
+        return output.setMimeType(ContentService.MimeType.TEXT);
+      }
+      return output
+        .setMimeType(ContentService.MimeType.ICAL)
+        .downloadAsFile('calendario-pastoral.ics');
     }
 
-    const state = fetchPortalStateFromFirestore_();
-    const events = buildUnifiedEventsFromState_(state).filter(function (ev) {
-      if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ''))) return false;
-      if (!includePrivate && ev.visibility !== 'publico') return false;
-      if (params.plantel && ev.plantel !== params.plantel) return false;
-      return true;
+    return jsonResponse({
+      ok: true,
+      service: 'Portal Pastoral ESFER Salesianos · Automatización Drive + Recordatorios + IA + Feed ICS v4',
+      status: 'activo',
     });
-
-    const dtStamp = Utilities.formatDate(new Date(), 'UTC', "yyyyMMdd'T'HHmmss'Z'");
-    const lines = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'PRODID:-//ESFER Salesianos//Portal Pastoral Sync//ES',
-      'X-WR-CALNAME:' + (includePrivate ? 'Pastoral ESFER (Equipo)' : 'Pastoral ESFER Chihuahua'),
-      'X-WR-TIMEZONE:' + TIMEZONE,
-      'CALSCALE:GREGORIAN',
-      'METHOD:PUBLISH',
-      'BEGIN:VTIMEZONE',
-      'TZID:' + TIMEZONE,
-      'BEGIN:STANDARD',
-      'DTSTART:19700101T000000',
-      'TZOFFSETFROM:-0600',
-      'TZOFFSETTO:-0600',
-      'TZNAME:CST',
-      'END:STANDARD',
-      'END:VTIMEZONE',
-    ];
-
-    events.forEach(function (ev) {
-      const dStr = String(ev.date).replace(/-/g, '');
-      const dEndStr =
-        ev.endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.endDate)) && ev.endDate >= ev.date
-          ? String(ev.endDate).replace(/-/g, '')
-          : dStr;
-      const hasTime = /\d{1,2}:\d{2}/.test(String(ev.startTime || ''));
-      const st = parseIcsTimePart_(ev.startTime, '09:00');
-      let et = parseIcsTimePart_(ev.endTime || ev.startTime, '11:00');
-      if (dStr === dEndStr && et < st) {
-        const endHh = Math.min(23, Number(st.slice(0, 2)) + 2);
-        et = String(endHh).padStart(2, '0') + st.slice(2, 4) + '00';
-      }
-
-      lines.push('BEGIN:VEVENT');
-      lines.push('UID:' + String(ev.id || dStr).replace(/[^a-zA-Z0-9._-]/g, '_') + '@portal-pastoral-esfer');
-      lines.push('DTSTAMP:' + dtStamp);
-      if (hasTime) {
-        lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + st);
-        lines.push('DTEND;TZID=' + TIMEZONE + ':' + dEndStr + 'T' + et);
-      } else {
-        const nextDay = formatIsoDate_(addDays_(new Date(ev.endDate && ev.endDate >= ev.date ? ev.endDate + 'T12:00:00' : ev.date + 'T12:00:00'), 1)).replace(/-/g, '');
-        lines.push('DTSTART;VALUE=DATE:' + dStr);
-        lines.push('DTEND;VALUE=DATE:' + nextDay);
-      }
-      lines.push('SUMMARY:' + escapeIcs_(String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')'));
-      if (ev.description) {
-        lines.push('DESCRIPTION:' + escapeIcs_(ev.description));
-      }
-      if (ev.location) {
-        lines.push('LOCATION:' + escapeIcs_(ev.location));
-      }
-      lines.push('STATUS:CONFIRMED');
-      lines.push('END:VEVENT');
-    });
-
-    lines.push('END:VCALENDAR');
-    return ContentService.createTextOutput(lines.join('\r\n')).setMimeType(
-      ContentService.MimeType.ICAL
-    );
+  } catch (err) {
+    return ContentService.createTextOutput(
+      'ERROR_DO_GET: ' + (err && err.stack ? err.stack : String(err))
+    ).setMimeType(ContentService.MimeType.TEXT);
   }
-
-  return jsonResponse({
-    ok: true,
-    service: 'Portal Pastoral ESFER Salesianos · Automatización Drive + Recordatorios + IA + Feed ICS v4',
-    status: 'activo',
-  });
 }
 
 // ============================================================================

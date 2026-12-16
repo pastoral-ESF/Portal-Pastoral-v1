@@ -2466,14 +2466,27 @@ export function CalendarManagerView({
               onToast?.('No se pudo copiar el enlace', 'error');
             }
           };
-          const handleRunFullGcalSync = async () => {
+          const upcomingEventsList = unifiedEvents.filter(
+            (ev) => ev && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || '')) && ev.date >= todayIso
+          );
+          const handleRunFullGcalSync = async (onlyUpcoming = false) => {
             if (!instantReady) return;
-            const list = unifiedEvents.filter((ev) => ev && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || '')));
-            const allValidIds = list.map((ev) => String(ev.id)).filter(Boolean);
-            const batchSize = 35;
+            const validAll = unifiedEvents.filter(
+              (ev) => ev && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ''))
+            );
+            // Prioriza los próximos eventos (hoy en adelante) primero
+            const list = onlyUpcoming
+              ? upcomingEventsList
+              : [
+                  ...validAll.filter((ev) => ev.date >= todayIso),
+                  ...validAll.filter((ev) => ev.date < todayIso),
+                ];
+            const allValidIds = validAll.map((ev) => String(ev.id)).filter(Boolean);
+            const batchSize = 20;
             const totals = { created: 0, updated: 0, unchanged: 0, deletedOrphans: 0 };
             setGcalSyncState({ syncing: true, ok: null, message: `Sincronizando 0 / ${list.length}...` });
             try {
+              let hitRateLimit = false;
               for (let i = 0; i < list.length; i += batchSize) {
                 const slice = list.slice(i, i + batchSize);
                 const isLast = i + batchSize >= list.length;
@@ -2484,23 +2497,39 @@ export function CalendarManagerView({
                 });
                 const res = await automationService.syncGoogleCalendarBatch(portalSettings, {
                   events: slice,
-                  purgeOrphans: isLast,
-                  allValidIds: isLast ? allValidIds : [],
+                  purgeOrphans: !onlyUpcoming && isLast,
+                  allValidIds: !onlyUpcoming && isLast ? allValidIds : [],
                 });
                 const st = res?.stats || {};
                 totals.created += Number(st.created || 0);
                 totals.updated += Number(st.updated || 0);
                 totals.unchanged += Number(st.unchanged || 0);
                 totals.deletedOrphans += Number(st.deletedOrphans || 0);
+                if (res?.rateLimited) {
+                  hitRateLimit = true;
+                  break;
+                }
+                if (!isLast && (Number(st.created || 0) > 0 || Number(st.updated || 0) > 0)) {
+                  await new Promise((r) => setTimeout(r, 900));
+                }
               }
-              setGcalSyncState({
-                syncing: false,
-                ok: true,
-                message: `Listo: ${totals.created} creados, ${totals.updated} actualizados, ${totals.unchanged} sin cambios${
-                  totals.deletedOrphans > 0 ? `, ${totals.deletedOrphans} eliminados` : ''
-                }.`,
-              });
-              onToast?.('Google Calendar sincronizado al instante', 'success');
+              if (hitRateLimit) {
+                setGcalSyncState({
+                  syncing: false,
+                  ok: true,
+                  message: `Avance guardado (${totals.created} creados, ${totals.updated} actualizados, ${totals.unchanged} ya estaban). Google pidió una pausa temporal por límite de creación rápida: lo que ya subió permanece guardado y el respaldo automático de cada 30 min terminará el resto sin perder nada.`,
+                });
+                onToast?.('Avance guardado en Google Calendar (pausa por cuota)', 'info');
+              } else {
+                setGcalSyncState({
+                  syncing: false,
+                  ok: true,
+                  message: `Listo: ${totals.created} creados, ${totals.updated} actualizados, ${totals.unchanged} ya estaban sincronizados${
+                    totals.deletedOrphans > 0 ? `, ${totals.deletedOrphans} eliminados` : ''
+                  }.`,
+                });
+                onToast?.('Google Calendar sincronizado al instante', 'success');
+              }
             } catch (err) {
               setGcalSyncState({
                 syncing: false,
@@ -2522,22 +2551,32 @@ export function CalendarManagerView({
                   <>
                     <p className="text-[11px] text-slate-700">
                       Cada vez que crees, muevas o borres un evento en el Portal, se actualiza al
-                      instante en tu Google Calendar compartido. Usa este botón para cargar o
-                      reconciliar los <strong>{unifiedEvents.length}</strong> eventos del calendario.
+                      instante en tu Google Calendar compartido. Para la carga inicial conviene
+                      empezar por los eventos próximos ({upcomingEventsList.length}).
                     </p>
-                    <button
-                      type="button"
-                      disabled={Boolean(gcalSyncState?.syncing)}
-                      onClick={handleRunFullGcalSync}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
-                    >
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span>
-                        {gcalSyncState?.syncing
-                          ? gcalSyncState.message
-                          : `Sincronizar todos ahora (${unifiedEvents.length})`}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(gcalSyncState?.syncing)}
+                        onClick={() => handleRunFullGcalSync(true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>
+                          {gcalSyncState?.syncing
+                            ? gcalSyncState.message
+                            : `Solo próximos (${upcomingEventsList.length})`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(gcalSyncState?.syncing)}
+                        onClick={() => handleRunFullGcalSync(false)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 disabled:opacity-50 text-emerald-900 px-3.5 py-2 text-xs font-extrabold"
+                      >
+                        <span>Sincronizar todos ({unifiedEvents.length})</span>
+                      </button>
+                    </div>
                     {gcalSyncState && !gcalSyncState.syncing && (
                       <div
                         className={`rounded-xl px-3 py-2 text-[11px] font-bold ${

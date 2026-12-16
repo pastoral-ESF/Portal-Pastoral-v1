@@ -2018,6 +2018,7 @@ function upsertOneCalendarEvent_(cal, ev, tagMap) {
       existing.setDescription(payload.description);
       existing.setLocation(payload.location);
       existing.setTag('portalSyncHash', payload.hash);
+      Utilities.sleep(140);
       return 'updated';
     }
   }
@@ -2034,6 +2035,7 @@ function upsertOneCalendarEvent_(cal, ev, tagMap) {
   created.setTag('portalEventId', payload.id);
   created.setTag('portalSyncHash', payload.hash);
   tagMap[payload.id] = created;
+  Utilities.sleep(140);
   return existing ? 'updated' : 'created';
 }
 
@@ -2060,31 +2062,66 @@ function handleSyncGoogleCalendarEvent_(data) {
   return { ok: true, operation: status, id: targetId };
 }
 
+function isCalendarRateLimitError_(err) {
+  const msg = String(err && err.message ? err.message : err || '').toLowerCase();
+  return (
+    msg.indexOf('demasiados calendarios o eventos') !== -1 ||
+    msg.indexOf('too many calendars or calendar events') !== -1 ||
+    msg.indexOf('service invoked too many times') !== -1 ||
+    msg.indexOf('rate limit') !== -1
+  );
+}
+
 function handleSyncGoogleCalendarBatch_(data) {
   const cal = resolveGoogleCalendar_(data && data.calendarId);
   const events = Array.isArray(data && data.events) ? data.events : [];
   const tagMap = buildCalendarTagMap_(cal);
   const stats = { created: 0, updated: 0, unchanged: 0, skipped: 0, deletedOrphans: 0 };
+  let rateLimited = false;
+  let rateLimitMessage = '';
 
-  events.forEach(function (ev) {
-    const res = upsertOneCalendarEvent_(cal, ev, tagMap);
-    if (stats[res] !== undefined) stats[res]++;
-  });
+  for (let i = 0; i < events.length; i++) {
+    try {
+      const res = upsertOneCalendarEvent_(cal, events[i], tagMap);
+      if (stats[res] !== undefined) stats[res]++;
+    } catch (err) {
+      if (isCalendarRateLimitError_(err)) {
+        rateLimited = true;
+        rateLimitMessage = err && err.message ? err.message : String(err);
+        break;
+      }
+      throw err;
+    }
+  }
 
-  if (data && data.purgeOrphans && Array.isArray(data.allValidIds)) {
+  if (!rateLimited && data && data.purgeOrphans && Array.isArray(data.allValidIds)) {
     const validSet = {};
     data.allValidIds.forEach(function (id) { validSet[String(id)] = true; });
-    Object.keys(tagMap).forEach(function (pid) {
+    const pids = Object.keys(tagMap);
+    for (let j = 0; j < pids.length; j++) {
+      const pid = pids[j];
       if (!validSet[pid]) {
         try {
           tagMap[pid].deleteEvent();
           stats.deletedOrphans++;
-        } catch (e) {}
+          Utilities.sleep(100);
+        } catch (err) {
+          if (isCalendarRateLimitError_(err)) {
+            rateLimited = true;
+            rateLimitMessage = err && err.message ? err.message : String(err);
+            break;
+          }
+        }
       }
-    });
+    }
   }
 
-  return { ok: true, stats: stats };
+  return {
+    ok: true,
+    rateLimited: rateLimited,
+    rateLimitMessage: rateLimitMessage,
+    stats: stats,
+  };
 }
 
 function runFullGoogleCalendarBackupSync_() {
@@ -2100,7 +2137,14 @@ function runFullGoogleCalendarBackupSync_() {
   }
   const cal = resolveGoogleCalendar_(calId);
   const tagMap = buildCalendarTagMap_(cal);
-  const events = buildUnifiedEventsFromState_(state);
+  const todayIso = formatIsoDate_(new Date());
+  // Prioriza eventos futuros (hoy en adelante) antes que históricos
+  const events = buildUnifiedEventsFromState_(state).sort(function (a, b) {
+    const aUp = String(a.date || '') >= todayIso ? 0 : 1;
+    const bUp = String(b.date || '') >= todayIso ? 0 : 1;
+    if (aUp !== bUp) return aUp - bUp;
+    return String(a.date || '').localeCompare(String(b.date || ''));
+  });
   const validSet = {};
   const stats = { created: 0, updated: 0, unchanged: 0, deletedOrphans: 0 };
   let mutations = 0;
@@ -2115,22 +2159,32 @@ function runFullGoogleCalendarBackupSync_() {
       stats.unchanged++;
       continue;
     }
-    if (mutations >= 75) break; // Evita límite de tiempo por ejecución; termina en la siguiente pasada
-    const res = upsertOneCalendarEvent_(cal, ev, tagMap);
-    if (stats[res] !== undefined) stats[res]++;
-    mutations++;
+    if (mutations >= 25) break; // Lotes suaves de 25 para no saturar la cuota de Google Calendar
+    try {
+      const res = upsertOneCalendarEvent_(cal, ev, tagMap);
+      if (stats[res] !== undefined) stats[res]++;
+      mutations++;
+    } catch (err) {
+      if (isCalendarRateLimitError_(err)) break;
+      throw err;
+    }
   }
 
-  if (mutations < 75) {
-    Object.keys(tagMap).forEach(function (pid) {
-      if (!validSet[pid] && mutations < 95) {
+  if (mutations < 25) {
+    const pids = Object.keys(tagMap);
+    for (let j = 0; j < pids.length; j++) {
+      const pid = pids[j];
+      if (!validSet[pid] && mutations < 30) {
         try {
           tagMap[pid].deleteEvent();
           stats.deletedOrphans++;
           mutations++;
-        } catch (e) {}
+          Utilities.sleep(100);
+        } catch (err) {
+          if (isCalendarRateLimitError_(err)) break;
+        }
       }
-    });
+    }
   }
 
   return { ok: true, stats: stats };

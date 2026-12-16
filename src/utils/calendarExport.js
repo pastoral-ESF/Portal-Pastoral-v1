@@ -111,16 +111,40 @@ export function downloadCalendarIcsFeed(
     'X-WR-TIMEZONE:America/Chihuahua',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
+    'BEGIN:VTIMEZONE',
+    'TZID:America/Chihuahua',
+    'BEGIN:STANDARD',
+    'DTSTART:19700101T000000',
+    'TZOFFSETFROM:-0600',
+    'TZOFFSETTO:-0600',
+    'TZNAME:CST',
+    'END:STANDARD',
+    'END:VTIMEZONE',
   ];
 
   (events || []).forEach((ev) => {
-    if (!ev || !ev.date || !ev.title) return;
-    const startTime = ev.startTime || '09:00';
-    const endTime = ev.endTime || addHoursToTime(startTime, 2);
+    if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || '')) || !ev.title) return;
+    const startTime = /^\d{1,2}:\d{2}/.test(String(ev.startTime || '')) ? ev.startTime : '09:00';
+    let endTime = /^\d{1,2}:\d{2}/.test(String(ev.endTime || ''))
+      ? ev.endTime
+      : addHoursToTime(startTime, 2);
+    const endDate =
+      ev.endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.endDate)) && ev.endDate >= ev.date
+        ? ev.endDate
+        : ev.date;
+
     const dtStart = formatDatePart(ev.date, startTime);
-    const dtEnd = formatDatePart(ev.date, endTime);
+    let dtEnd = formatDatePart(endDate, endTime);
+    if (endDate === ev.date && dtEnd <= dtStart) {
+      endTime = addHoursToTime(startTime, 2);
+      dtEnd = formatDatePart(endDate, endTime);
+    }
     if (!dtStart || !dtEnd) return;
-    const uid = `${ev.id || `${ev.date}-${ev.title.slice(0, 12)}`}@pastoral-esfer.chihuahua`;
+    const safeUid = String(ev.id || `${ev.date}-${ev.title.slice(0, 12)}`).replace(
+      /[^a-zA-Z0-9._-]/g,
+      '_'
+    );
+    const uid = `${safeUid}@pastoral-esfer.chihuahua`;
     const description = [
       ev.description || 'Actividad de la Pastoral ESFER Salesianos Chihuahua.',
       ev.plantel ? `Plantel: ${ev.plantel}` : '',
@@ -139,6 +163,7 @@ export function downloadCalendarIcsFeed(
     if (ev.location) {
       icsLines.push(`LOCATION:${escapeIcsText(ev.location)}`);
     }
+    icsLines.push('STATUS:CONFIRMED');
     icsLines.push('END:VEVENT');
   });
 

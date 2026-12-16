@@ -2467,26 +2467,43 @@ export function CalendarManagerView({
             <div className="space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2.5">
                 <div className="text-xs font-black text-slate-900">
-                  1. Descarga directa del calendario actual ({filtered.length} evento(s))
+                  1. Descarga directa del calendario (.ics)
                 </div>
                 <p className="text-[11px] text-slate-600">
-                  Útil para importar instantáneamente todos los eventos filtrados a tu calendario sin esperar sincronización externa.
+                  Descarga todos los eventos del ciclo ({baseFiltered.length}) o únicamente los visibles en el mes/vista actual ({filtered.length}).
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadCalendarIcsFeed(
-                      filtered,
-                      `calendario-pastoral-${plantelFilter.toLowerCase()}.ics`,
-                      `Pastoral ESFER (${plantelFilter})`
-                    );
-                    onToast?.('Calendario .ics descargado', 'success');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2 text-xs font-extrabold"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Descargar archivo .ics ({filtered.length})</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCalendarIcsFeed(
+                        baseFiltered,
+                        `calendario-pastoral-completo-${plantelFilter.toLowerCase()}.ics`,
+                        `Pastoral ESFER (${plantelFilter})`
+                      );
+                      onToast?.(`Calendario completo descargado (${baseFiltered.length} eventos)`, 'success');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-4 py-2 text-xs font-extrabold"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Descargar ciclo completo ({baseFiltered.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadCalendarIcsFeed(
+                        filtered,
+                        `calendario-pastoral-vista-${plantelFilter.toLowerCase()}.ics`,
+                        `Pastoral ESFER (${plantelFilter})`
+                      );
+                      onToast?.(`Vista actual descargada (${filtered.length} eventos)`, 'success');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-3.5 py-2 text-xs font-bold"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Solo vista actual ({filtered.length})</span>
+                  </button>
+                </div>
               </div>
 
               <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
@@ -2511,6 +2528,15 @@ export function CalendarManagerView({
                         )}
                         <span>{copiedFeedKey === 'team' ? 'Copiado' : 'Copiar enlace del equipo'}</span>
                       </button>
+                      <a
+                        href={feedUrls.teamHttps}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 px-3 py-1.5 text-xs font-bold"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Probar enlace</span>
+                      </a>
                       <a
                         href={feedUrls.teamWebcal}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 text-white px-3 py-1.5 text-xs font-extrabold"

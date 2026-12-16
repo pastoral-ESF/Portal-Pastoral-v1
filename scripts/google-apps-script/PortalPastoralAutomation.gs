@@ -211,7 +211,11 @@ function doGet(e) {
           : dStr;
       const hasTime = /\d{1,2}:\d{2}/.test(String(ev.startTime || ''));
       const st = parseIcsTimePart_(ev.startTime, '09:00');
-      const et = parseIcsTimePart_(ev.endTime || ev.startTime, '11:00');
+      let et = parseIcsTimePart_(ev.endTime || ev.startTime, '11:00');
+      if (dStr === dEndStr && et < st) {
+        const endHh = Math.min(23, Number(st.slice(0, 2)) + 2);
+        et = String(endHh).padStart(2, '0') + st.slice(2, 4) + '00';
+      }
 
       lines.push('BEGIN:VEVENT');
       lines.push('UID:' + String(ev.id || dStr).replace(/[^a-zA-Z0-9._-]/g, '_') + '@portal-pastoral-esfer');

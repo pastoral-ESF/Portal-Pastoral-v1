@@ -145,6 +145,21 @@ function doPost(e) {
 /**
  * Permite comprobar estado en navegador o entregar feed .ics sincronizable (?action=ics)
  */
+function escapeIcs_(text) {
+  return String(text || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r?\n/g, '\\n');
+}
+
+function parseIcsTimePart_(rawTime, fallbackHhMm) {
+  const m = String(rawTime || '').match(/(\d{1,2}):(\d{2})/);
+  const hh = m ? Math.min(23, Math.max(0, Number(m[1]))) : Number(fallbackHhMm.slice(0, 2));
+  const mm = m ? Math.min(59, Math.max(0, Number(m[2]))) : Number(fallbackHhMm.slice(3, 5));
+  return String(hh).padStart(2, '0') + String(mm).padStart(2, '0') + '00';
+}
+
 function doGet(e) {
   const params = (e && e.parameter) || {};
   if (params.action === 'ics') {
@@ -162,12 +177,13 @@ function doGet(e) {
 
     const state = fetchPortalStateFromFirestore_();
     const events = buildUnifiedEventsFromState_(state).filter(function (ev) {
-      if (!ev || !ev.date) return false;
+      if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ''))) return false;
       if (!includePrivate && ev.visibility !== 'publico') return false;
       if (params.plantel && ev.plantel !== params.plantel) return false;
       return true;
     });
 
+    const dtStamp = Utilities.formatDate(new Date(), 'UTC', "yyyyMMdd'T'HHmmss'Z'");
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
@@ -176,20 +192,46 @@ function doGet(e) {
       'X-WR-TIMEZONE:' + TIMEZONE,
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
+      'BEGIN:VTIMEZONE',
+      'TZID:' + TIMEZONE,
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:-0600',
+      'TZOFFSETTO:-0600',
+      'TZNAME:CST',
+      'END:STANDARD',
+      'END:VTIMEZONE',
     ];
 
     events.forEach(function (ev) {
-      const st = String(ev.startTime || '09:00').replace(':', '');
-      const et = String(ev.endTime || '11:00').replace(':', '');
-      const dStr = String(ev.date || '').replace(/-/g, '');
+      const dStr = String(ev.date).replace(/-/g, '');
+      const dEndStr =
+        ev.endDate && /^\d{4}-\d{2}-\d{2}$/.test(String(ev.endDate)) && ev.endDate >= ev.date
+          ? String(ev.endDate).replace(/-/g, '')
+          : dStr;
+      const hasTime = /\d{1,2}:\d{2}/.test(String(ev.startTime || ''));
+      const st = parseIcsTimePart_(ev.startTime, '09:00');
+      const et = parseIcsTimePart_(ev.endTime || ev.startTime, '11:00');
+
       lines.push('BEGIN:VEVENT');
-      lines.push('UID:' + String(ev.id || dStr) + '@portal-pastoral-esfer');
-      lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + (st + '00').slice(0, 6));
-      lines.push('DTEND;TZID=' + TIMEZONE + ':' + dStr + 'T' + (et + '00').slice(0, 6));
-      lines.push('SUMMARY:' + String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')');
-      if (ev.location) {
-        lines.push('LOCATION:' + String(ev.location).replace(/[,;\n]/g, ' '));
+      lines.push('UID:' + String(ev.id || dStr).replace(/[^a-zA-Z0-9._-]/g, '_') + '@portal-pastoral-esfer');
+      lines.push('DTSTAMP:' + dtStamp);
+      if (hasTime) {
+        lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + st);
+        lines.push('DTEND;TZID=' + TIMEZONE + ':' + dEndStr + 'T' + et);
+      } else {
+        const nextDay = formatIsoDate_(addDays_(new Date(ev.endDate && ev.endDate >= ev.date ? ev.endDate + 'T12:00:00' : ev.date + 'T12:00:00'), 1)).replace(/-/g, '');
+        lines.push('DTSTART;VALUE=DATE:' + dStr);
+        lines.push('DTEND;VALUE=DATE:' + nextDay);
       }
+      lines.push('SUMMARY:' + escapeIcs_(String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')'));
+      if (ev.description) {
+        lines.push('DESCRIPTION:' + escapeIcs_(ev.description));
+      }
+      if (ev.location) {
+        lines.push('LOCATION:' + escapeIcs_(ev.location));
+      }
+      lines.push('STATUS:CONFIRMED');
       lines.push('END:VEVENT');
     });
 
@@ -541,7 +583,22 @@ function fetchPortalStateFromFirestore_() {
     throw new Error('No se pudo leer Firestore (HTTP ' + resp.getResponseCode() + ').');
   }
   const json = JSON.parse(resp.getContentText());
-  return decodeFirestoreFields_(json.fields || {});
+  const state = decodeFirestoreFields_(json.fields || {});
+  const isSharded = Boolean(state.portalSettings && state.portalSettings.shardedCollectionsReady);
+
+  if (isSharded || !Array.isArray(state.cartasDescriptivas) || state.cartasDescriptivas.length === 0) {
+    const shardedCartas = fetchFirestoreCollection_('portalCartas');
+    if (shardedCartas.length > 0 || isSharded) state.cartasDescriptivas = shardedCartas;
+  }
+  if (isSharded || !Array.isArray(state.quickEvents) || state.quickEvents.length === 0) {
+    const shardedQuick = fetchFirestoreCollection_('portalQuickEvents');
+    if (shardedQuick.length > 0 || isSharded) state.quickEvents = shardedQuick;
+  }
+  if (isSharded || !Array.isArray(state.tasks) || state.tasks.length === 0) {
+    const shardedTasks = fetchFirestoreCollection_('portalTasks');
+    if (shardedTasks.length > 0 || isSharded) state.tasks = shardedTasks;
+  }
+  return state;
 }
 
 function fetchFirestoreCollection_(collectionName) {
@@ -885,8 +942,10 @@ function buildUnifiedEventsFromState_(state) {
       id: c.id,
       title: c.name || 'Actividad',
       date: c.date || '',
+      endDate: c.endDate || '',
       startTime: c.startTime || '',
       endTime: c.endTime || '',
+      description: c.objective || '',
       visibility: c.visibility || 'interno',
       plantel: c.plantel === 'Otro' && c.customPlantel ? c.customPlantel : (c.plantel || 'General'),
       location: c.location || '',
@@ -906,8 +965,10 @@ function buildUnifiedEventsFromState_(state) {
         id: e.id,
         title: e.title || 'Evento',
         date: e.date || '',
+        endDate: e.endDate || '',
         startTime: e.startTime || '',
         endTime: e.endTime || '',
+        description: e.description || '',
         visibility: e.visibility || 'interno',
         plantel: e.plantel || 'General',
         location: e.location || '',

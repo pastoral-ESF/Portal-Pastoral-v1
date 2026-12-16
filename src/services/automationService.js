@@ -854,6 +854,10 @@ function runPlantaFisicaReminders_(overrideRecipients, forceIfEmpty) {
   return { ok: true, message: 'Aviso de Planta Física enviado para ' + sent + ' actividad(es).' };
 }
 
+function escapeIcsSnippet_(text) {
+  return String(text || '').replace(/\\\\/g, '\\\\\\\\').replace(/;/g, '\\\\;').replace(/,/g, '\\\\,').replace(/\\r?\\n/g, '\\\\n');
+}
+
 function doGet(e) {
   var params = (e && e.parameter) || {};
   if (params.action === 'ics') {
@@ -866,11 +870,12 @@ function doGet(e) {
     }
     var state = fetchPortalStateFromFirestore_();
     var events = buildUnifiedEventsFromState_(state).filter(function (ev) {
-      if (!ev || !ev.date) return false;
+      if (!ev || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(ev.date || ''))) return false;
       if (!includePrivate && ev.visibility !== 'publico') return false;
       if (params.plantel && ev.plantel !== params.plantel) return false;
       return true;
     });
+    var dtStamp = Utilities.formatDate(new Date(), 'UTC', "yyyyMMdd'T'HHmmss'Z'");
     var lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
@@ -879,17 +884,35 @@ function doGet(e) {
       'X-WR-TIMEZONE:' + TIMEZONE,
       'CALSCALE:GREGORIAN',
       'METHOD:PUBLISH',
+      'BEGIN:VTIMEZONE',
+      'TZID:' + TIMEZONE,
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:-0600',
+      'TZOFFSETTO:-0600',
+      'TZNAME:CST',
+      'END:STANDARD',
+      'END:VTIMEZONE',
     ];
     events.forEach(function (ev) {
-      var st = String(ev.startTime || '09:00').replace(':', '');
-      var et = String(ev.endTime || '11:00').replace(':', '');
-      var dStr = String(ev.date || '').replace(/-/g, '');
+      var dStr = String(ev.date).replace(/-/g, '');
+      var mS = String(ev.startTime || '').match(/(\\d{1,2}):(\\d{2})/);
+      var mE = String(ev.endTime || ev.startTime || '').match(/(\\d{1,2}):(\\d{2})/);
       lines.push('BEGIN:VEVENT');
-      lines.push('UID:' + String(ev.id || dStr) + '@portal-pastoral-esfer');
-      lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + (st + '00').slice(0, 6));
-      lines.push('DTEND;TZID=' + TIMEZONE + ':' + dStr + 'T' + (et + '00').slice(0, 6));
-      lines.push('SUMMARY:' + String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')');
-      if (ev.location) lines.push('LOCATION:' + String(ev.location).replace(/[,;\\n]/g, ' '));
+      lines.push('UID:' + String(ev.id || dStr).replace(/[^a-zA-Z0-9._-]/g, '_') + '@portal-pastoral-esfer');
+      lines.push('DTSTAMP:' + dtStamp);
+      if (mS) {
+        var st = String(mS[1]).padStart(2, '0') + String(mS[2]).padStart(2, '0') + '00';
+        var et = mE ? String(mE[1]).padStart(2, '0') + String(mE[2]).padStart(2, '0') + '00' : '110000';
+        lines.push('DTSTART;TZID=' + TIMEZONE + ':' + dStr + 'T' + st);
+        lines.push('DTEND;TZID=' + TIMEZONE + ':' + dStr + 'T' + et);
+      } else {
+        lines.push('DTSTART;VALUE=DATE:' + dStr);
+        lines.push('DTEND;VALUE=DATE:' + formatIsoDate_(addDays_(new Date(ev.date + 'T12:00:00'), 1)).replace(/-/g, ''));
+      }
+      lines.push('SUMMARY:' + escapeIcsSnippet_(String(ev.title || 'Evento') + ' (' + String(ev.plantel || 'General') + ')'));
+      if (ev.location) lines.push('LOCATION:' + escapeIcsSnippet_(ev.location));
+      lines.push('STATUS:CONFIRMED');
       lines.push('END:VEVENT');
     });
     lines.push('END:VCALENDAR');

@@ -14,10 +14,12 @@ import {
   Loader2,
   ClipboardCheck,
   CheckSquare,
+  Download,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { CARTA_PLANTEL_OPTIONS, EVENT_CATEGORIES } from '../../constants/config';
 import { automationService } from '../../services/automationService';
+import { downloadDocxFile } from '../../utils/wordDocxExporter';
 import {
   buildCalendarAiQueryPrompt,
   normalizeCalendarAiQueryResult,
@@ -326,6 +328,123 @@ export function CalendarAiAssistantModal({
     onClose();
   };
 
+  const handleExportQueryWord = () => {
+    if (!queryResult) return;
+    downloadDocxFile({
+      fileName: `agenda-pastoral-${monthKey}.docx`,
+      title: queryResult.headline || 'Consulta de Calendario Pastoral',
+      subtitle: `Alcance: ${monthLabel} · ${queryResult.matchedEvents?.length || 0} evento(s)`,
+      sections: [
+        queryResult.answer ? { heading: 'Resumen', text: queryResult.answer } : null,
+        queryResult.matchedEvents?.length > 0
+          ? {
+              heading: 'Eventos Detectados',
+              table: {
+                headers: ['Fecha', 'Horario', 'Actividad', 'Plantel', 'Categoría', 'Notas'],
+                colWidths: [1400, 1400, 3180, 1300, 1300, 1500],
+                rows: queryResult.matchedEvents.map((ev) => [
+                  ev.date || '—',
+                  ev.time || '—',
+                  ev.title || '—',
+                  ev.plantel || 'General',
+                  ev.category || 'Pastoral',
+                  ev.reason || '—',
+                ]),
+              },
+            }
+          : null,
+        queryResult.freeSlots?.length > 0
+          ? {
+              heading: 'Fechas Libres Sugeridas',
+              bullets: queryResult.freeSlots.map((s) => `${s.date}: ${s.note || 'Disponible'}`),
+            }
+          : null,
+      ].filter(Boolean),
+    });
+    onToast?.('Documento Word (.docx) descargado', 'success');
+  };
+
+  const handleExportPlanWord = () => {
+    if (!planResult) return;
+    downloadDocxFile({
+      fileName: `planeacion-${(planResult.title || 'evento').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.docx`,
+      title: planResult.title || 'Planeación de Evento Pastoral',
+      subtitle: `${planResult.date || ''} · ${planResult.startTime || ''} - ${planResult.endTime || ''} · Plantel ${planResult.plantel || 'General'}`,
+      sections: [
+        {
+          heading: 'Datos Generales',
+          bullets: [
+            `Categoría: ${planResult.category || 'Pastoral'}`,
+            planResult.location ? `Lugar sugerido: ${planResult.location}` : null,
+            planResult.objective ? `Objetivo: ${planResult.objective}` : null,
+            planResult.description ? `Descripción: ${planResult.description}` : null,
+            planResult.conflictNote ? `Revisión de agenda: ${planResult.conflictNote}` : null,
+          ].filter(Boolean),
+        },
+        planResult.scheduleItems?.length > 0
+          ? {
+              heading: 'Cronograma Sugerido',
+              table: {
+                headers: ['Horario', 'Actividad', 'Responsable'],
+                colWidths: [2000, 5580, 2500],
+                rows: planResult.scheduleItems.map((s) => [s.time, s.activity, s.responsible]),
+              },
+            }
+          : null,
+        planResult.plantaItems?.length > 0
+          ? {
+              heading: 'Requerimientos de Planta Física',
+              table: {
+                headers: ['Material / Equipo', 'Cantidad'],
+                colWidths: [7580, 2500],
+                rows: planResult.plantaItems.map((p) => [p.material, p.quantity]),
+              },
+            }
+          : null,
+        planResult.commissions?.length > 0
+          ? {
+              heading: 'Comisiones Sugeridas',
+              table: {
+                headers: ['Comisión', 'Tareas / Proceso'],
+                colWidths: [3200, 6880],
+                rows: planResult.commissions.map((c) => [c.what, c.how]),
+              },
+            }
+          : null,
+      ].filter(Boolean),
+    });
+    onToast?.('Planeación exportada a Word (.docx)', 'success');
+  };
+
+  const handleExportExtractedWord = () => {
+    const chosen = extractedEvents.filter((_, i) => selectedExtractIdx.has(i));
+    const list = chosen.length > 0 ? chosen : extractedEvents;
+    if (list.length === 0) return;
+    downloadDocxFile({
+      fileName: `eventos-extraidos-${monthKey}.docx`,
+      title: 'Eventos Extraídos del Calendario',
+      subtitle: `${list.length} evento(s) detectado(s) · Plantel base ${extractPlantel}`,
+      sections: [
+        {
+          heading: 'Listado de Actividades',
+          table: {
+            headers: ['Fecha', 'Horario', 'Actividad', 'Plantel', 'Categoría', 'Lugar'],
+            colWidths: [1400, 1400, 3280, 1300, 1300, 1400],
+            rows: list.map((ev) => [
+              ev.date || '—',
+              [ev.startTime, ev.endTime].filter(Boolean).join(' - ') || '—',
+              ev.title || '—',
+              ev.plantel || 'General',
+              ev.category || 'Pastoral',
+              ev.location || '—',
+            ]),
+          },
+        },
+      ],
+    });
+    onToast?.('Eventos exportados a Word (.docx)', 'success');
+  };
+
   return (
     <Modal
       open={open}
@@ -445,20 +564,30 @@ export function CalendarAiAssistantModal({
               <div className="rounded-2xl border border-violet-200 bg-violet-50/40 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-black text-violet-950">{queryResult.headline}</h4>
-                  {queryResult.whatsappText && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleCopyWhatsapp(queryResult.whatsappText)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-extrabold"
+                      onClick={handleExportQueryWord}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3 py-1.5 text-[11px] font-extrabold"
                     >
-                      {copiedWhatsapp ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      <span>{copiedWhatsapp ? 'Copiado' : 'Copiar para WhatsApp'}</span>
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Exportar a Word (.docx)</span>
                     </button>
-                  )}
+                    {queryResult.whatsappText && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopyWhatsapp(queryResult.whatsappText)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11px] font-extrabold"
+                      >
+                        {copiedWhatsapp ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copiedWhatsapp ? 'Copiado' : 'Copiar para WhatsApp'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {queryResult.answer && (
                   <p className="text-xs sm:text-sm text-slate-700 whitespace-pre-line leading-relaxed">
@@ -690,6 +819,14 @@ export function CalendarAiAssistantModal({
                 </div>
 
                 <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-violet-200/70">
+                  <button
+                    type="button"
+                    onClick={handleExportPlanWord}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 px-3.5 py-2 text-xs font-extrabold"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Exportar a Word (.docx)</span>
+                  </button>
                   {onSaveQuickEvent && (
                     <button
                       type="button"
@@ -766,19 +903,29 @@ export function CalendarAiAssistantModal({
 
             {extractedEvents.length > 0 && (
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-black text-slate-800">
                     Eventos detectados ({extractedEvents.length})
                   </span>
-                  <button
-                    type="button"
-                    disabled={importingExtracted || selectedExtractIdx.size === 0}
-                    onClick={handleImportExtracted}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-3.5 py-1.5 text-xs font-extrabold"
-                  >
-                    <CheckSquare className="h-3.5 w-3.5" />
-                    <span>Importar seleccionados ({selectedExtractIdx.size})</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportExtractedWord}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-pastoral hover:bg-pastoral-deep text-white px-3.5 py-1.5 text-xs font-extrabold"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Exportar a Word (.docx)</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importingExtracted || selectedExtractIdx.size === 0}
+                      onClick={handleImportExtracted}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-3.5 py-1.5 text-xs font-extrabold"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      <span>Importar seleccionados ({selectedExtractIdx.size})</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-1.5 max-h-56 overflow-y-auto">
                   {extractedEvents.map((ev, idx) => (

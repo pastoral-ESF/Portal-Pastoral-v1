@@ -12,9 +12,11 @@ import {
   ChevronUp,
   AlertCircle,
   RefreshCw,
+  Download,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import { automationService } from '../../services/automationService';
+import { downloadDocxFile } from '../../utils/wordDocxExporter';
 import {
   buildEvaluationSummaryPrompt,
   normalizeEvaluationSummaryResult,
@@ -298,6 +300,46 @@ export function EvaluationAiSummaryModal({
             )}
 
             <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  downloadDocxFile({
+                    fileName: `resumen-evaluacion-${plantelLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.docx`,
+                    title: `Resumen Ejecutivo · ${scopeTitle}`,
+                    subtitle: `${plantelLabel} · ${totalResponses} respuesta(s) · Promedio ${globalAverage}/${scaleMax}`,
+                    sections: [
+                      {
+                        heading: summary.headline || 'Conclusión Ejecutiva',
+                        text: summary.overallAssessment,
+                      },
+                      summary.strengths?.length
+                        ? { heading: 'Aciertos Clave', bullets: summary.strengths }
+                        : null,
+                      summary.improvements?.length
+                        ? { heading: 'Áreas de Oportunidad', bullets: summary.improvements }
+                        : null,
+                      summary.notableQuotes?.length
+                        ? { heading: 'Voces Representativas', bullets: summary.notableQuotes }
+                        : null,
+                      summary.actionItems?.length
+                        ? {
+                            heading: 'Acciones Recomendadas',
+                            table: {
+                              headers: ['Acción', 'Responsable', 'Prioridad'],
+                              colWidths: [6080, 2500, 1500],
+                              rows: summary.actionItems.map((a) => [a.action, a.owner, a.priority]),
+                            },
+                          }
+                        : null,
+                    ].filter(Boolean),
+                  });
+                  onToast?.('Resumen exportado a Word (.docx)', 'success');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 px-3.5 py-2 text-xs font-extrabold"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Exportar a Word (.docx)</span>
+              </button>
               {summary.whatsappSummary && (
                 <button
                   type="button"

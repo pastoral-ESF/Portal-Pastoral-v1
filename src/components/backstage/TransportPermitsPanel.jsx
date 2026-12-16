@@ -24,6 +24,8 @@ import {
   Plus,
   Archive,
   ArchiveRestore,
+  Columns3,
+  List,
 } from 'lucide-react';
 import { Modal } from '../common/Modal';
 import {
@@ -106,6 +108,8 @@ export function TransportPermitsPanel({
   const [statusFilter, setStatusFilter] = useState('Todos'); // 'Todos' | 'inside' | 'outside' | 'none'
   const [plantelFilter, setPlantelFilter] = useState('Todos');
   const [searchQuery, setSearchQuery] = useState('');
+  const [permitsLayout, setPermitsLayout] = useState('board'); // 'board' | 'list'
+  const [mobileBoardTab, setMobileBoardTab] = useState('none'); // 'none' | 'inside' | 'outside'
   const [updatingId, setUpdatingId] = useState('');
   const [purgingIne, setPurgingIne] = useState(false);
 
@@ -230,6 +234,49 @@ export function TransportPermitsPanel({
       outside: approved.filter((p) => p.lastMovement?.type === 'SALIDA').length,
     };
   }, [campaignPermits]);
+
+  const boardColumns = useMemo(() => {
+    const registeredItems = [];
+    const insideItems = [];
+    const outsideItems = [];
+    filtered.forEach((p) => {
+      const t = p.lastMovement?.type || '';
+      if (t === 'ENTRADA') insideItems.push(p);
+      else if (t === 'SALIDA') outsideItems.push(p);
+      else registeredItems.push(p);
+    });
+
+    const isExitReturn = settings.scanOrder === 'exit_return';
+    const colNone = {
+      id: 'none',
+      title: 'Registrado',
+      subtitle: 'Sin movimiento aún',
+      items: registeredItems,
+      headerCls: 'bg-slate-100 border-slate-200 text-slate-800',
+      badgeCls: 'bg-slate-700 text-white',
+      columnCls: 'bg-slate-50/70 border-slate-200',
+    };
+    const colInside = {
+      id: 'inside',
+      title: isExitReturn ? 'De regreso (Dentro)' : 'Dentro',
+      subtitle: isExitReturn ? 'Ya regresaron al plantel' : 'Con entrada registrada',
+      items: insideItems,
+      headerCls: 'bg-emerald-50 border-emerald-200 text-emerald-950',
+      badgeCls: 'bg-emerald-600 text-white',
+      columnCls: 'bg-emerald-50/40 border-emerald-200/80',
+    };
+    const colOutside = {
+      id: 'outside',
+      title: isExitReturn ? 'En salida (Fuera)' : 'Fuera',
+      subtitle: isExitReturn ? 'Salieron del plantel' : 'Ya marcaron salida',
+      items: outsideItems,
+      headerCls: 'bg-indigo-50 border-indigo-200 text-indigo-950',
+      badgeCls: 'bg-indigo-600 text-white',
+      columnCls: 'bg-indigo-50/40 border-indigo-200/80',
+    };
+
+    return isExitReturn ? [colNone, colOutside, colInside] : [colNone, colInside, colOutside];
+  }, [filtered, settings.scanOrder]);
 
   const persistCampaign = (updatedCampaign) => {
     if (!onSavePortalSettings) return;
@@ -1447,218 +1494,334 @@ export function TransportPermitsPanel({
             <option value="Kennedy">Kennedy</option>
             <option value="Glandorff">Glandorff</option>
           </select>
+
+          <div className="ml-auto inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+            <button
+              type="button"
+              onClick={() => setPermitsLayout('board')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-all ${
+                permitsLayout === 'board'
+                  ? 'bg-white text-pastoral shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Columns3 className="h-3.5 w-3.5" />
+              <span>3 Columnas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPermitsLayout('list')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-extrabold transition-all ${
+                permitsLayout === 'list'
+                  ? 'bg-white text-pastoral shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List className="h-3.5 w-3.5" />
+              <span>Lista</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Listado de permisos */}
-      {filtered.length === 0 ? (
-        <div className="rounded-3xl bg-white border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
-          No hay permisos de traslado registrados con estos filtros todavía.
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {filtered.map((p) => {
-            const meta = getTransportModeMeta(p.mode);
-            const last = p.lastMovement;
-            return (
-              <div
-                key={p.id}
-                className="rounded-2xl bg-white border border-slate-200 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${meta.badgeCls}`}>
-                      {meta.shortLabel}
+      {/* Listado o Tablero 3 Columnas de permisos */}
+      {(() => {
+        const renderPermitCard = (p, compact = false) => {
+          const meta = getTransportModeMeta(p.mode);
+          const last = p.lastMovement;
+          return (
+            <div
+              key={p.id}
+              className={`rounded-2xl bg-white border border-slate-200 shadow-xs flex ${
+                compact
+                  ? 'flex-col gap-2.5 p-3.5'
+                  : 'p-4 flex-col lg:flex-row lg:items-center justify-between gap-3'
+              }`}
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${meta.badgeCls}`}
+                  >
+                    {meta.shortLabel}
+                  </span>
+                  <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-mono font-black">
+                    {p.permitCode}
+                  </span>
+                  {last?.type && (
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                        last.type === 'ENTRADA'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-indigo-100 text-indigo-800'
+                      }`}
+                    >
+                      {last.type} ·{' '}
+                      {new Date(last.at).toLocaleTimeString('es-MX', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </span>
-                    <span className="rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-mono font-black">
-                      {p.permitCode}
-                    </span>
-                    {last?.type && (
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
-                          last.type === 'ENTRADA'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-indigo-100 text-indigo-800'
-                        }`}
-                      >
-                        {last.type} ·{' '}
-                        {new Date(last.at).toLocaleTimeString('es-MX', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-sm font-black text-slate-900">
-                    {p.studentName}{' '}
-                    <span className="text-xs font-semibold text-slate-500">
-                      ({p.plantel} · {p.gradeGroup})
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
-                    {p.plate && (
-                      <span>
-                        <strong>Placas:</strong>{' '}
-                        <span className="font-mono font-bold">{p.plate}</span>
-                        {p.carModelColor ? ` (${p.carModelColor})` : ''}
-                      </span>
-                    )}
-                    {p.driverName && (
-                      <span>
-                        <strong>Conductor:</strong> {p.driverName}
-                      </span>
-                    )}
+                  )}
+                </div>
+                <div className="text-sm font-black text-slate-900">
+                  {p.studentName}{' '}
+                  <span className="text-xs font-semibold text-slate-500">
+                    ({p.plantel}
+                    {p.gradeGroup ? ` · ${p.gradeGroup}` : ''})
+                  </span>
+                </div>
+                <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                  {p.plate && (
                     <span>
-                      <strong>Autorizó:</strong> {p.parentName}
+                      <strong>Placas:</strong>{' '}
+                      <span className="font-mono font-bold">{p.plate}</span>
+                      {p.carModelColor ? ` (${p.carModelColor})` : ''}
                     </span>
-                  </div>
-                  {p.templateType === 'retiro' ? (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      {p.participantType === 'adult' && (
-                        <span className="inline-flex items-center rounded-lg bg-indigo-100 border border-indigo-300 px-2 py-0.5 text-[10px] font-black text-indigo-900">
-                          Mayor de edad · {p.participantProfile || 'Exalumno / Externo'}
-                        </span>
-                      )}
-                      <span className="inline-flex items-center rounded-lg bg-violet-50 border border-violet-200 px-2 py-0.5 text-[11px] font-extrabold text-violet-800">
-                        {p.retiroTransport === 'parents'
-                          ? p.participantType === 'adult'
-                            ? 'Traslado propio'
-                            : 'Traslado Papás'
-                          : 'Transporte ESFER'}
+                  )}
+                  {p.driverName && (
+                    <span>
+                      <strong>Conductor:</strong> {p.driverName}
+                    </span>
+                  )}
+                  <span>
+                    <strong>Autorizó:</strong> {p.parentName}
+                  </span>
+                </div>
+                {p.templateType === 'retiro' ? (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    {p.participantType === 'adult' && (
+                      <span className="inline-flex items-center rounded-lg bg-indigo-100 border border-indigo-300 px-2 py-0.5 text-[10px] font-black text-indigo-900">
+                        Mayor de edad · {p.participantProfile || 'Exalumno / Externo'}
                       </span>
-                      {p.authorizedPickup && (
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          Recoge: <strong>{p.authorizedPickup}</strong>
-                        </span>
-                      )}
-                      {p.allergies && (
-                        <span
-                          className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
-                            String(p.allergies).toLowerCase() === 'ninguna'
-                              ? 'bg-slate-100 text-slate-600'
-                              : 'bg-amber-100 text-amber-900 border border-amber-300'
-                          }`}
-                        >
-                          Alergias: {p.allergies}
-                        </span>
-                      )}
+                    )}
+                    <span className="inline-flex items-center rounded-lg bg-violet-50 border border-violet-200 px-2 py-0.5 text-[11px] font-extrabold text-violet-800">
+                      {p.retiroTransport === 'parents'
+                        ? p.participantType === 'adult'
+                          ? 'Traslado propio'
+                          : 'Traslado Papás'
+                        : 'Transporte ESFER'}
+                    </span>
+                    {p.authorizedPickup && (
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Recoge: <strong>{p.authorizedPickup}</strong>
+                      </span>
+                    )}
+                    {p.allergies && (
                       <span
-                        className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold ${
-                          p.imageConsent === false
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${
+                          String(p.allergies).toLowerCase() === 'ninguna'
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-amber-100 text-amber-900 border border-amber-300'
                         }`}
                       >
-                        Imagen: {p.imageConsent === false ? 'No' : 'Sí'}
+                        Alergias: {p.allergies}
                       </span>
-                    </div>
-                  ) : (() => {
-                    const pDates = getPermitPermanenceDates(p);
-                    if (pDates.length > 0) {
-                      return (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <span className="inline-flex items-center rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
-                            Permanencia: {pDates.join(' · ')}
-                          </span>
-                          {p.permanenceReturnPlan && (
-                            <span className="text-[11px] font-semibold text-slate-600">
-                              Regreso: <strong>{p.permanenceReturnPlan}</strong>
-                            </span>
-                          )}
-                        </div>
-                      );
-                    }
+                    )}
+                    <span
+                      className={`inline-flex items-center rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                        p.imageConsent === false
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      }`}
+                    >
+                      Imagen: {p.imageConsent === false ? 'No' : 'Sí'}
+                    </span>
+                  </div>
+                ) : (() => {
+                  const pDates = getPermitPermanenceDates(p);
+                  if (pDates.length > 0) {
                     return (
-                      <div className="pt-0.5">
-                        <span className="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500">
-                          Sin permanencia vespertina
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="inline-flex items-center rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                          Permanencia: {pDates.join(' · ')}
                         </span>
+                        {p.permanenceReturnPlan && (
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Regreso: <strong>{p.permanenceReturnPlan}</strong>
+                          </span>
+                        )}
                       </div>
                     );
-                  })()}
-                </div>
+                  }
+                  return (
+                    <div className="pt-0.5">
+                      <span className="inline-flex items-center rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                        Sin permanencia vespertina
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <div
+                className={`flex flex-wrap items-center gap-1.5 shrink-0 ${
+                  compact ? 'pt-2 border-t border-slate-100' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  disabled={updatingId === p.id}
+                  onClick={() => handleRecordMovement(p)}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-extrabold text-white ${
+                    last?.type === 'ENTRADA'
+                      ? 'bg-indigo-600 hover:bg-indigo-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {last?.type === 'ENTRADA' ? (
+                    <>
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Registrar Salida</span>
+                    </>
+                  ) : last?.type === 'SALIDA' ? (
+                    <>
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>
+                        {settings.scanOrder === 'exit_return'
+                          ? 'Registrar Regreso'
+                          : 'Registrar Entrada'}
+                      </span>
+                    </>
+                  ) : settings.scanOrder === 'exit_return' ? (
+                    <>
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Registrar Salida</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="h-3.5 w-3.5" />
+                      <span>Registrar Entrada</span>
+                    </>
+                  )}
+                </button>
+
+                {p.mode === 'own_car' && (
                   <button
                     type="button"
-                    disabled={updatingId === p.id}
-                    onClick={() => handleRecordMovement(p)}
-                    className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-extrabold text-white ${
-                      last?.type === 'ENTRADA'
-                        ? 'bg-indigo-600 hover:bg-indigo-700'
-                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    onClick={() => openWindshieldPlacardPrint(p)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 px-2.5 py-1.5 text-xs font-extrabold"
+                    title="Imprimir Tarjetón de Parabrisas"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>Parabrisas</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => openSignedTransportLetterPrint(p, settings)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 text-xs font-bold"
+                  title="Imprimir Carta Responsiva firmada con INE"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>Carta PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setViewingPass(p)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white px-2.5 py-1.5 text-xs font-extrabold"
+                  title="Ver Pase Digital"
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDelete(p)}
+                  className="ml-auto p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                  title="Eliminar permiso"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          );
+        };
+
+        if (filtered.length === 0) {
+          return (
+            <div className="rounded-3xl bg-white border border-dashed border-slate-300 p-10 text-center text-xs text-slate-500">
+              No hay permisos de traslado registrados con estos filtros todavía.
+            </div>
+          );
+        }
+
+        if (permitsLayout === 'list') {
+          return <div className="space-y-2.5">{filtered.map((p) => renderPermitCard(p, false))}</div>;
+        }
+
+        return (
+          <div className="space-y-3">
+            {/* Pestañas rápidas en celular para cambiar entre Registrado / Dentro / Fuera */}
+            <div className="grid grid-cols-3 gap-1.5 lg:hidden">
+              {boardColumns.map((col) => {
+                const active = mobileBoardTab === col.id;
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => setMobileBoardTab(col.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-center transition-all ${
+                      active
+                        ? 'bg-pastoral text-white border-pastoral shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
-                    {last?.type === 'ENTRADA' ? (
-                      <>
-                        <LogOut className="h-3.5 w-3.5" />
-                        <span>Registrar Salida</span>
-                      </>
-                    ) : last?.type === 'SALIDA' ? (
-                      <>
-                        <LogIn className="h-3.5 w-3.5" />
-                        <span>
-                          {settings.scanOrder === 'exit_return' ? 'Registrar Regreso' : 'Registrar Entrada'}
-                        </span>
-                      </>
-                    ) : settings.scanOrder === 'exit_return' ? (
-                      <>
-                        <LogOut className="h-3.5 w-3.5" />
-                        <span>Registrar Salida</span>
-                      </>
-                    ) : (
-                      <>
-                        <LogIn className="h-3.5 w-3.5" />
-                        <span>Registrar Entrada</span>
-                      </>
-                    )}
-                  </button>
-
-                  {p.mode === 'own_car' && (
-                    <button
-                      type="button"
-                      onClick={() => openWindshieldPlacardPrint(p)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 px-2.5 py-1.5 text-xs font-extrabold"
-                      title="Imprimir Tarjetón de Parabrisas"
+                    <div className="text-[11px] font-black truncate">{col.title}</div>
+                    <div
+                      className={`text-xs font-extrabold ${
+                        active ? 'text-pastoral-gold' : 'text-slate-500'
+                      }`}
                     >
-                      <Printer className="h-3.5 w-3.5" />
-                      <span>Parabrisas</span>
-                    </button>
+                      {col.items.length}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Tablero de 3 columnas en escritorio / columna seleccionada en móvil */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+              {boardColumns.map((col) => (
+                <div
+                  key={col.id}
+                  className={`${
+                    mobileBoardTab === col.id ? 'block' : 'hidden lg:block'
+                  } rounded-3xl border p-3.5 space-y-3 ${col.columnCls}`}
+                >
+                  <div
+                    className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 ${col.headerCls}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-black truncate">{col.title}</div>
+                      <div className="text-[10px] font-semibold opacity-75 truncate">
+                        {col.subtitle}
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[28px] h-7 rounded-full px-2 text-xs font-black shrink-0 ${col.badgeCls}`}
+                    >
+                      {col.items.length}
+                    </span>
+                  </div>
+
+                  {col.items.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300/80 bg-white/60 p-6 text-center text-[11px] font-semibold text-slate-400">
+                      Sin participantes en esta columna
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-0.5">
+                      {col.items.map((p) => renderPermitCard(p, true))}
+                    </div>
                   )}
-
-                  <button
-                    type="button"
-                    onClick={() => openSignedTransportLetterPrint(p, settings)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 text-xs font-bold"
-                    title="Imprimir Carta Responsiva firmada con INE"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    <span>Carta PDF</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setViewingPass(p)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-pastoral/10 hover:bg-pastoral text-pastoral hover:text-white px-2.5 py-1.5 text-xs font-extrabold"
-                    title="Ver Pase Digital"
-                  >
-                    <QrCode className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(p)}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                    title="Eliminar permiso"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              ))}
+            </div>
+          </div>
+        );
+      })()}
         </>
       )}
 

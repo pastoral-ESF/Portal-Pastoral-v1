@@ -1790,14 +1790,19 @@ function callGeminiWithFallback_(apiKey, contents, generationConfig) {
     }
 
     lastError = 'Gemini HTTP ' + code + ': ' + bodyText.slice(0, 250);
-    if (code === 404 && !discovered && i === models.length - 1) {
+    const isRetryable = code === 404 || code === 429 || code === 500 || code === 502 || code === 503 || code === 504;
+    if (!isRetryable) {
+      break;
+    }
+    if (!discovered && i === models.length - 1) {
       discovered = true;
       const extra = discoverGeminiFlashModels_(apiKey);
       for (let j = 0; j < extra.length; j++) {
         if (models.indexOf(extra[j]) === -1) models.push(extra[j]);
       }
-    } else if (code !== 404) {
-      break;
+    }
+    if (i < models.length - 1) {
+      Utilities.sleep(450);
     }
   }
   return { ok: false, error: lastError };
